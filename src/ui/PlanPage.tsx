@@ -1,0 +1,98 @@
+/** 计划页：安排某一天的日程。允许留白，不提示「还有多少时间没安排」。 */
+
+import { currentPlansOn } from '../domain/plans';
+import { HOUR, MINUTE, addDays, formatDay, formatDuration, relativeDayName, startOfDay } from '../domain/time';
+import { useDb } from '../store/store';
+import { DateNav, rangeText } from './components';
+import { DayGrid, type GridBlock } from './DayGrid';
+import { useNow, useUi } from './ui-state';
+
+export function PlanPage() {
+  const db = useDb();
+  const ui = useUi();
+  const now = useNow();
+  const day = ui.planDay;
+  const today = startOfDay(now);
+  const tomorrow = addDays(today, 1);
+  const plans = currentPlansOn(db, day);
+  const relative = relativeDayName(day, now);
+
+  const blocks: GridBlock[] = plans.map((p) => ({
+    id: p.id,
+    start: p.start,
+    end: p.end,
+    title: p.name,
+    meta: [
+      rangeText(p.start, p.end, day),
+      `预留 ${formatDuration(p.end - p.start)}`,
+      p.estimateMin !== null ? `预计 ${formatDuration(p.estimateMin * MINUTE)}` : '',
+      p.done ? '已完成' : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    tone: p.categoryId ?? 'none',
+    kind: 'plan',
+    onClick: () => ui.openSheet({ kind: 'plan', id: p.id, focus: 'edit', day }),
+  }));
+
+  const add = () => {
+    // 默认接在当天最后一项计划之后；今天则不早于此刻；都没有就从早上 9 点开始。
+    const quarter = 15 * MINUTE;
+    const lastEnd = plans.length ? Math.max(...plans.map((p) => p.end)) : null;
+    let start = lastEnd ?? day + 9 * HOUR;
+    if (day === today) start = Math.max(start, now);
+    start = Math.min(Math.ceil(start / quarter) * quarter, day + 23 * HOUR);
+    ui.openSheet({ kind: 'new-plan', start, end: start + HOUR });
+  };
+
+  return (
+    <>
+      <header className="page-head">
+        <div className="page-head-row">
+          <DateNav
+            label={`${relative ? `${relative} · ` : ''}${formatDay(day)}`}
+            day={day}
+            onPrev={() => ui.setPlanDay(addDays(day, -1))}
+            onNext={() => ui.setPlanDay(addDays(day, 1))}
+            onPick={ui.setPlanDay}
+          />
+          <span className="spacer" />
+          <button type="button" className="btn sm primary" onClick={add}>
+            添加
+          </button>
+        </div>
+        <div className="page-head-row" style={{ minHeight: 0 }}>
+          <div className="chips">
+            <button type="button" className="chip" aria-pressed={day === today} onClick={() => ui.setPlanDay(today)}>
+              今天
+            </button>
+            <button type="button" className="chip" aria-pressed={day === tomorrow} onClick={() => ui.setPlanDay(tomorrow)}>
+              明天
+            </button>
+          </div>
+          <span className="spacer" />
+          {day <= today && plans.length > 0 && (
+            <button
+              type="button"
+              className="btn sm quiet"
+              onClick={() => {
+                ui.setTimeline({ day, view: 'day', compare: true });
+                ui.setTab('timeline');
+              }}
+            >
+              与实际对照
+            </button>
+          )}
+        </div>
+      </header>
+      <div className="page-body">
+        {plans.length === 0 && (
+          <p className="small muted" style={{ padding: '2px var(--gutter) 8px' }}>
+            这一天还没有安排。点按时间轴上的任意位置，或用右上角的「添加」。日程可以留白，不必排满。
+          </p>
+        )}
+        <DayGrid key={day} dayStart={day} now={now} columns={[{ key: 'plan', blocks, onEmptyClick: (t) => ui.openSheet({ kind: 'new-plan', start: t, end: t + HOUR }) }]} />
+      </div>
+    </>
+  );
+}
