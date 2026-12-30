@@ -26,6 +26,9 @@ export const actions = {
   updateActivity(id: ID, patch: A.ActivityPatch) {
     store.update((db) => A.updateActivity(db, id, patch, now()));
   },
+  restoreActivityTimes(id: ID, times: A.ActivityTimes) {
+    store.update((db) => A.restoreActivityTimes(db, id, times, now()));
+  },
   deleteActivity(id: ID) {
     store.update((db) => A.deleteActivity(db, id));
   },

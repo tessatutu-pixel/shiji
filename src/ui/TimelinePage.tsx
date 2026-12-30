@@ -207,6 +207,17 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
   const activities = activitiesInRange(db, day, addDays(day, 1));
   const filtering = !isEmptyFilter(filter);
 
+  // 在时间轴上拖动或拉伸一段活动。误触的代价是改掉真实记录，所以每次都给一个撤销。
+  const moveActivity = (a: Activity) => (start: number | null, end: number) => {
+    const before = { start: a.start, end: a.end, startSource: a.startSource, endSource: a.endSource };
+    try {
+      actions.updateActivity(a.id, { start, end });
+    } catch (e) {
+      return ui.toast(e instanceof Error ? e.message : String(e));
+    }
+    ui.toast(`「${a.name}」改为 ${rangeText(start, end, day)}`, { label: '撤销', run: () => actions.restoreActivityTimes(a.id, before) });
+  };
+
   const actual: GridBlock[] = activities.map((a) => {
     const planId = compare ? planIdOfActivity(db, a.id) : null;
     const plan = planId ? db.plans[planId] : null;
@@ -219,8 +230,16 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
       tone: a.categoryId ?? 'none',
       dimmed: filtering && !matchesFilter(db, a, filter),
       onClick: () => ui.openSheet({ kind: 'activity', id: a.id }),
+      onMove: moveActivity(a),
     };
   });
+
+  const actualColumn = {
+    key: 'actual',
+    blocks: actual,
+    onEmptyClick: (t: number) => backfillAt(t),
+    onCreate: (start: number, end: number) => ui.openSheet({ kind: 'new-activity', start, end }),
+  };
 
   const backfillAt = (t: number) => {
     const before = activities.filter((a) => a.end <= t).map((a) => a.end);
@@ -253,7 +272,11 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
         </div>
       )}
       <div className="page-body">
-        {!compare && activities.length === 0 && <p className="small muted" style={{ padding: '2px var(--gutter) 8px' }}>这一天没有记录。点按时间轴的空白处可以补记。</p>}
+        {!compare && activities.length === 0 && (
+          <p className="small muted" style={{ padding: '2px var(--gutter) 8px' }}>
+            这一天没有记录。点按时间轴的空白处可以补记，或者长按后上下滑，直接划出一段时间。
+          </p>
+        )}
         <DayGrid
           dayStart={day}
           now={now}
@@ -265,10 +288,12 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
                     label: basis === 'original' ? '原始计划' : '当前计划',
                     blocks: planned,
                     onEmptyClick: (t) => ui.openSheet({ kind: 'new-plan', start: t, end: t + HOUR }),
+                    onCreate: (start, end) => ui.openSheet({ kind: 'new-plan', start, end }),
+                    createDefaultMs: HOUR,
                   },
-                  { key: 'actual', label: '实际', blocks: actual, onEmptyClick: backfillAt },
+                  { ...actualColumn, label: '实际' },
                 ]
-              : [{ key: 'actual', blocks: actual, onEmptyClick: backfillAt }]
+              : [actualColumn]
           }
         />
       </div>

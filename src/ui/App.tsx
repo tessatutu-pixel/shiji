@@ -114,6 +114,11 @@ function Shell() {
       {ui.toastMessage && (
         <div className="toast" role="status">
           {ui.toastMessage}
+          {ui.toastAction && (
+            <button type="button" className="toast-action" onClick={ui.toastAction.run}>
+              {ui.toastAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

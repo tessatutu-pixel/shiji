@@ -543,6 +543,106 @@ p {
   }
 }
 
+/* ---------- 起止时间编辑 ---------- */
+
+.time-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.time-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.time-label {
+  flex: none;
+  width: 2.2em;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+
+/* 日期：看起来是一枚标签，点开是系统的日期选择器 */
+.time-date {
+  position: relative;
+}
+
+.time-date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* 钟点输入框，左右各带一个 10 分钟步进 */
+.time-step {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.time-step:focus-within {
+  border-color: var(--accent);
+}
+
+.time-step .input {
+  width: 5.4em;
+  min-height: 38px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-step .input::-webkit-date-and-time-value {
+  text-align: center;
+}
+
+.time-step button {
+  flex: none;
+  width: 40px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-step button:first-child {
+  border-right: 1px solid var(--line);
+}
+
+.time-step button:last-child {
+  border-left: 1px solid var(--line);
+}
+
+.time-step button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.time-row .chip {
+  padding: 0 10px;
+}
+
+/* 夹在说明文字里的小动作 */
+.text-btn {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
 .error {
   color: var(--caution);
   font-size: 13px;
@@ -785,6 +885,22 @@ button.list-row:hover {
   font-size: 13.5px;
   box-shadow: var(--shadow);
   animation: rise 0.2s ease-out;
+}
+
+/* 从屏幕中线起排的元素默认只有半屏宽，稍长的提示就会折行；让它按内容撑开，到上限再折 */
+.toast {
+  width: max-content;
+}
+
+/* 提示本身不挡点按，只有里面的动作按钮（如「撤销」）可以点 */
+.toast-action {
+  pointer-events: auto;
+  margin: -8px -10px -8px 10px;
+  padding: 8px 10px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 @keyframes fade {
@@ -1214,6 +1330,135 @@ button.bubble:hover {
   font-size: 11px;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- 时间轴上的拖动：划出新时间段、整体拖动、拉伸 ---- */
+
+/* 长按是手势的一部分，不要让系统去选中文字或弹出菜单 */
+.grid {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.grid.dragging .block {
+  transition: none;
+}
+
+.block.selected {
+  z-index: 4;
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+/* 被提起来的块：原位留一个淡影，方便看出挪了多远 */
+.block.lifted {
+  opacity: 0.3;
+}
+
+.block.preview {
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow);
+}
+
+.grid-ghost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1.5px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* 拉伸用的边缘。鼠标下是贴着块上下沿的一条看不见的细带 */
+.block-edge {
+  position: absolute;
+  height: 8px;
+  transform: translateY(-50%);
+  z-index: 3;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .block-edge:not(.knob) {
+    display: none;
+  }
+}
+
+/* 选中后的把手：圆点很小，可按的范围要够手指用 */
+.block-edge.knob {
+  width: 44px;
+  height: 36px;
+  z-index: 7;
+}
+
+.block-edge.knob::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin: -7.5px 0 0 -7.5px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+/* 拖动时左侧刻度上标出起止时刻 */
+.grid-edge-label {
+  position: absolute;
+  right: 4px;
+  z-index: 6;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 开始的标在线上方、结束的标在线下方，再短的一段也不会互相盖住 */
+.grid-edge-label.start {
+  transform: translateY(-11px);
+}
+
+.grid-edge-label.end {
+  transform: translateY(-3px);
+}
+
+/* 拖动时停在可视区域顶部的读数，不会被手指挡住。高度为 0，出现时不把时间轴往下挤 */
+.grid-readout {
+  position: sticky;
+  top: 8px;
+  z-index: 8;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.grid-readout > span {
+  align-self: flex-start;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
 }
 
 /* 周视图 */

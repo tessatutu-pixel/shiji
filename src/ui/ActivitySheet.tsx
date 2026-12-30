@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { neighborsOf } from '../domain/activities';
+import { gapsOn, nextSegment } from '../domain/backfill';
 import { planIdOfActivity } from '../domain/compare';
 import { currentPlansOn, originalPlansOn } from '../domain/plans';
 import { tagStatusOf, tagsSorted } from '../domain/tags';
@@ -9,8 +10,9 @@ import { MINUTE, formatClock, formatDay, formatDuration, fromLocalInput, startOf
 import type { Activity, CategoryId, Database, ID, TimeSource } from '../domain/types';
 import { actions } from '../store/actions';
 import { useDb } from '../store/store';
-import { CategoryPicker, CommitInput, ConfirmButton, Field, Group, Sheet, durationText, rangeText } from './components';
-import { useUi } from './ui-state';
+import { CategoryPicker, CommitInput, ConfirmButton, Field, Group, Sheet, rangeText } from './components';
+import { TimeRangeEditor, type TimeRange } from './TimeRangeEditor';
+import { useNow, useUi } from './ui-state';
 
 const START_SOURCE: Record<TimeSource, string> = {
   explicit: '消息中写明',
@@ -33,54 +35,33 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------- 时间 ----------
 
-function TimeEditor({ a }: { a: Activity }) {
-  const startInput = useRef<HTMLInputElement>(null);
-  const endInput = useRef<HTMLInputElement>(null);
+function TimeEditor({ db, a }: { db: Database; a: Activity }) {
+  const now = useNow();
   const [error, setError] = useState('');
-  const [addingStart, setAddingStart] = useState(false);
 
-  const commit = () => {
-    const startValue = startInput.current?.value ?? '';
-    const end = fromLocalInput(endInput.current?.value ?? '');
-    if (end === null) return setError('请填写完整的结束时间');
-    const start = startValue ? fromLocalInput(startValue) : null;
+  const change = (patch: Partial<TimeRange>) => {
     try {
-      actions.updateActivity(a.id, { start, end });
+      actions.updateActivity(a.id, patch);
       setError('');
     } catch (e) {
       setError(message(e));
     }
   };
 
-  const showStart = a.start !== null || addingStart;
-
   return (
     <div className="stack tight">
-      <div className="field-row wide">
-        {showStart ? (
-          <Field label="开始">
-            <CommitInput
-              type="datetime-local"
-              inputRef={startInput}
-              value={a.start === null ? '' : toLocalInput(a.start)}
-              max={toLocalInput(a.end)}
-              onCommit={commit}
-            />
-          </Field>
-        ) : (
-          <Group label="开始">
-            <button type="button" className="btn" style={{ minHeight: 40, borderStyle: 'dashed' }} onClick={() => setAddingStart(true)}>
-              未知 · 补充
-            </button>
-          </Group>
-        )}
-        <Field label="结束">
-          <CommitInput type="datetime-local" inputRef={endInput} value={toLocalInput(a.end)} onCommit={commit} />
-        </Field>
-      </div>
+      <TimeRangeEditor db={db} value={{ start: a.start, end: a.end }} onChange={change} now={now} excludeId={a.id} durations={false} />
       {error && <p className="error">{error}</p>}
       <p className="tiny muted">
-        {a.start === null ? '时长未知' : `时长 ${formatDuration(a.end - a.start)}`} · 开始：{START_SOURCE[a.startSource]} · 结束：{END_SOURCE[a.endSource]}
+        开始：{START_SOURCE[a.startSource]} · 结束：{END_SOURCE[a.endSource]}
+        {a.start !== null && (
+          <>
+            {' · '}
+            <button type="button" className="text-btn" onClick={() => change({ start: null })}>
+              开始时间其实不确定
+            </button>
+          </>
+        )}
       </p>
     </div>
   );
@@ -309,7 +290,7 @@ export function ActivitySheet({ id, onClose }: { id: ID; onClose: () => void }) 
           {nameError && <p className="error">{nameError}</p>}
         </div>
 
-        <TimeEditor a={a} />
+        <TimeEditor db={db} a={a} />
 
         <Group label="基础分类">
           <CategoryPicker value={a.categoryId} onChange={(categoryId: CategoryId | null) => actions.updateActivity(a.id, { categoryId })} />
@@ -373,25 +354,40 @@ export function ActivitySheet({ id, onClose }: { id: ID; onClose: () => void }) 
 // ---------- 补记 ----------
 
 export function NewActivitySheet({ start, end, onClose }: { start: number; end: number; onClose: () => void }) {
+  const db = useDb();
   const ui = useUi();
+  const now = useNow();
   const [name, setName] = useState('');
-  const [startValue, setStartValue] = useState(toLocalInput(start));
-  const [endValue, setEndValue] = useState(toLocalInput(end));
+  const [range, setRange] = useState({ start, end });
   const [categoryId, setCategoryId] = useState<CategoryId | null>(null);
   const [error, setError] = useState('');
+  /** 这次打开面板后已经连续补了几段。 */
+  const [added, setAdded] = useState(0);
+  const nameInput = useRef<HTMLInputElement>(null);
 
-  const s = fromLocalInput(startValue);
-  const e = fromLocalInput(endValue);
+  const day = startOfDay(range.start);
+  const gaps = gapsOn(db, day, now).slice(0, 8);
 
-  const submit = () => {
-    if (s === null || e === null) return setError('请填写完整的开始和结束时间');
+  const add = (keepGoing: boolean) => {
+    const label = name.trim();
     try {
-      actions.addActivity({ name, start: s, end: e, categoryId });
-      ui.toast('已补记到时间线');
-      onClose();
+      actions.addActivity({ name, start: range.start, end: range.end, categoryId });
     } catch (err) {
-      setError(message(err));
+      return setError(message(err));
     }
+    setError('');
+    const next = keepGoing ? nextSegment(db, range.end, Date.now()) : null;
+    if (!next) {
+      ui.toast(keepGoing ? '已补记，这段空档补满了' : '已补记到时间线');
+      return onClose();
+    }
+    // 接着补下一段：从刚才的结束时刻起，到下一条活动开始（或此刻）为止
+    ui.toast(`已补记「${label}」，接着补下一段`);
+    setAdded((n) => n + 1);
+    setName('');
+    setCategoryId(null);
+    setRange(next);
+    nameInput.current?.focus();
   };
 
   return (
@@ -400,12 +396,14 @@ export function NewActivitySheet({ start, end, onClose }: { start: number; end: 
       onClose={onClose}
       footer={
         <>
-          <span className="small muted num">{s !== null && e !== null && e > s ? durationText({ start: s, end: e }) : ''}</span>
-          <span className="spacer" />
           <button type="button" className="btn quiet" onClick={onClose}>
-            取消
+            {added > 0 ? '完成' : '取消'}
           </button>
-          <button type="button" className="btn primary" onClick={submit} disabled={!name.trim()}>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={() => add(true)} disabled={!name.trim()}>
+            添加并继续
+          </button>
+          <button type="button" className="btn primary" onClick={() => add(false)} disabled={!name.trim()}>
             添加
           </button>
         </>
@@ -415,18 +413,22 @@ export function NewActivitySheet({ start, end, onClose }: { start: number; end: 
         className="stack"
         onSubmit={(ev) => {
           ev.preventDefault();
-          submit();
+          if (name.trim()) add(false);
         }}
       >
-        <input className="input title" autoFocus value={name} placeholder="做了什么" aria-label="活动名称" onChange={(ev) => setName(ev.target.value)} />
-        <div className="field-row wide">
-          <Field label="开始">
-            <input type="datetime-local" className="input" value={startValue} onChange={(ev) => setStartValue(ev.target.value)} />
-          </Field>
-          <Field label="结束">
-            <input type="datetime-local" className="input" value={endValue} onChange={(ev) => setEndValue(ev.target.value)} />
-          </Field>
-        </div>
+        <input ref={nameInput} className="input title" autoFocus value={name} placeholder="做了什么" aria-label="活动名称" enterKeyHint="done" onChange={(ev) => setName(ev.target.value)} />
+        {gaps.length > 0 && (
+          <Group label="这一天还没记录的时段，点一下填入起止">
+            <div className="chips">
+              {gaps.map((g) => (
+                <button key={g.start} type="button" className="chip num" aria-pressed={g.start === range.start && g.end === range.end} onClick={() => setRange(g)}>
+                  {rangeText(g.start, g.end, day)} · {formatDuration(g.end - g.start)}
+                </button>
+              ))}
+            </div>
+          </Group>
+        )}
+        <TimeRangeEditor db={db} value={range} onChange={(v) => v.start !== null && setRange({ start: v.start, end: v.end })} now={now} />
         <Group label="基础分类（可稍后再定）">
           <CategoryPicker value={categoryId} onChange={setCategoryId} />
         </Group>

@@ -3,6 +3,7 @@
 import { currentPlansOn } from '../domain/plans';
 import { HOUR, MINUTE, addDays, formatDay, formatDuration, relativeDayName, startOfDay } from '../domain/time';
 import { useDb } from '../store/store';
+import { actions } from '../store/actions';
 import { DateNav, rangeText } from './components';
 import { DayGrid, type GridBlock } from './DayGrid';
 import { useNow, useUi } from './ui-state';
@@ -33,6 +34,17 @@ export function PlanPage() {
     tone: p.categoryId ?? 'none',
     kind: 'plan',
     onClick: () => ui.openSheet({ kind: 'plan', id: p.id, focus: 'edit', day }),
+    // 在时间轴上拖动或拉伸。每次都给一个撤销，免得误触改掉安排。
+    onMove: (start, end) => {
+      if (start === null) return;
+      const before = { start: p.start, end: p.end };
+      try {
+        actions.updatePlan(p.id, { start, end });
+      } catch (e) {
+        return ui.toast(e instanceof Error ? e.message : String(e));
+      }
+      ui.toast(`「${p.name}」改为 ${rangeText(start, end, day)}`, { label: '撤销', run: () => actions.updatePlan(p.id, before) });
+    },
   }));
 
   const add = () => {
@@ -88,10 +100,19 @@ export function PlanPage() {
       <div className="page-body">
         {plans.length === 0 && (
           <p className="small muted" style={{ padding: '2px var(--gutter) 8px' }}>
-            这一天还没有安排。点按时间轴上的任意位置，或用右上角的「添加」。日程可以留白，不必排满。
+            这一天还没有安排。点按时间轴上的任意位置，长按后上下滑划出一段时间，或用右上角的「添加」。日程可以留白，不必排满。
           </p>
         )}
-        <DayGrid key={day} dayStart={day} now={now} columns={[{ key: 'plan', blocks, onEmptyClick: (t) => ui.openSheet({ kind: 'new-plan', start: t, end: t + HOUR }) }]} />
+        <DayGrid key={day} dayStart={day} now={now} columns={[
+            {
+              key: 'plan',
+              blocks,
+              onEmptyClick: (t) => ui.openSheet({ kind: 'new-plan', start: t, end: t + HOUR }),
+              onCreate: (start, end) => ui.openSheet({ kind: 'new-plan', start, end }),
+              createDefaultMs: HOUR,
+            },
+          ]}
+        />
       </div>
     </>
   );

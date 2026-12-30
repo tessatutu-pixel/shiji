@@ -44,6 +44,17 @@ export function updateActivity(db: Database, id: ID, patch: ActivityPatch, now: 
   return { ...db, activities: put(db.activities, next) };
 }
 
+export type ActivityTimes = Pick<Activity, 'start' | 'end' | 'startSource' | 'endSource'>;
+
+/** 把起止时间连同各自的来源恢复成先前的样子，用于撤销一次拖动。 */
+export function restoreActivityTimes(db: Database, id: ID, times: ActivityTimes, now: number): Database {
+  const a = db.activities[id];
+  if (!a) return db;
+  if (a.start === times.start && a.end === times.end && a.startSource === times.startSource && a.endSource === times.endSource) return db;
+  const next: Activity = { ...a, start: times.start, end: times.end, startSource: times.startSource, endSource: times.endSource, updatedAt: now };
+  return { ...db, activities: put(db.activities, next) };
+}
+
 /** 删除活动及其标签判断、计划关联。对应的原始消息保留。 */
 export function deleteActivity(db: Database, id: ID): Database {
   if (!db.activities[id]) return db;

@@ -51,7 +51,14 @@ interface UiValue {
   setInsightsView(view: InsightsView): void;
 
   toastMessage: string | null;
-  toast(message: string): void;
+  /** 提示里附带的一个动作（比如「撤销」）。 */
+  toastAction: ToastAction | null;
+  toast(message: string, action?: ToastAction): void;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 const UiContext = createContext<UiValue | null>(null);
@@ -77,7 +84,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   });
   const [insightsRange, setInsightsRange] = useState<RangeSpec>({ preset: 'week' });
   const [insightsView, setInsightsView] = useState<InsightsView>({ kind: 'home' });
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{ message: string; action: ToastAction | null } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -96,10 +103,26 @@ export function UiProvider({ children }: { children: ReactNode }) {
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
   }, []);
 
-  const toast = useCallback((message: string) => {
+  const toast = useCallback((message: string, action?: ToastAction) => {
     window.clearTimeout(toastTimer.current);
-    setToastMessage(message);
-    toastTimer.current = window.setTimeout(() => setToastMessage(null), 2400);
+    // 带动作的提示多留一会儿，来得及点；点过之后立刻收起
+    const dismiss = () => {
+      window.clearTimeout(toastTimer.current);
+      setToastState(null);
+    };
+    setToastState({
+      message,
+      action: action
+        ? {
+            label: action.label,
+            run: () => {
+              dismiss();
+              action.run();
+            },
+          }
+        : null,
+    });
+    toastTimer.current = window.setTimeout(dismiss, action ? 6000 : 2400);
   }, []);
 
   const openSheet = useCallback((sheet: SheetState) => setSheets((s) => [...s, sheet]), []);
@@ -135,10 +158,11 @@ export function UiProvider({ children }: { children: ReactNode }) {
       setInsightsRange,
       insightsView,
       setInsightsView,
-      toastMessage,
+      toastMessage: toastState?.message ?? null,
+      toastAction: toastState?.action ?? null,
       toast,
     }),
-    [tab, setTab, sheets, openSheet, replaceSheet, closeSheet, timeline, setTimeline, goToDay, planDay, insightsRange, insightsView, toastMessage, toast],
+    [tab, setTab, sheets, openSheet, replaceSheet, closeSheet, timeline, setTimeline, goToDay, planDay, insightsRange, insightsView, toastState, toast],
   );
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
