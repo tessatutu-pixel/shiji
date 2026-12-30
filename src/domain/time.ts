@@ -87,6 +87,26 @@ export function formatDurationCompact(ms: number): string {
   return `${m}分`;
 }
 
+/** 以小时为单位的最短写法，用于表格里的窄格子：「2h」「1.5h」「2:20」，没有时间时为空串。 */
+export function formatHours(ms: number): string {
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes <= 0) return '';
+  if (minutes % 30 === 0) return `${minutes / 60}h`;
+  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+}
+
+/** 一段间隔有多长，用于「距截止还有多久」：「3 天」「1 天 5 小时」「5 小时 20 分」「40 分钟」。 */
+export function formatSpan(ms: number): string {
+  const minutes = Math.round(Math.abs(ms) / MINUTE);
+  const d = Math.floor(minutes / (24 * 60));
+  const h = Math.floor((minutes % (24 * 60)) / 60);
+  const m = minutes % 60;
+  if (d >= 2) return `${d} 天`;
+  if (d === 1) return h ? `1 天 ${h} 小时` : '1 天';
+  if (h) return m && h < 6 ? `${h} 小时 ${m} 分` : `${h} 小时`;
+  return `${Math.max(1, m)} 分钟`;
+}
+
 /** 带符号的时长差：「+15 分钟」「−1 小时 5 分」「一致」。 */
 export function formatDelta(ms: number): string {
   const minutes = Math.round(ms / MINUTE);

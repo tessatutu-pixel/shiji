@@ -5,6 +5,9 @@
  *  - 原始数据（RawMessage）与后续解释（Activity）分离；
  *  - 计划（Plan / PlanVersion）与实际执行（Activity）分离，二者只通过 PlanActivityRelation 关联；
  *  - 稳定的基础分类（Category）与按需生长的分析标签（Tag）分离。
+ *
+ * 项目（Project）是第三个独立的维度：它管的是具体的交付目标、截止时间和时间投入，
+ * 不替代分类和标签。计划和活动各自带一个可选的 projectId 指向它。
  */
 
 export type ID = string;
@@ -50,6 +53,14 @@ export interface Activity {
   note: string;
   /** 来源原始消息；手动补记的活动为空数组，合并后的活动可有多条。 */
   messageIds: ID[];
+  /**
+   * 所属项目，三种情况：
+   *  - 没有这个字段：未指定，跟随它所对应计划的项目（没有计划或计划不属于项目时即不属于任何项目）；
+   *  - null：用户明确指定「不属于任何项目」，即使对应的计划属于某个项目；
+   *  - ID：用户指定的项目。
+   * 旧版本的数据没有这个字段，等同于未指定。
+   */
+  projectId?: ID | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -102,6 +113,11 @@ export interface PlanFields {
 
 export interface Plan extends PlanFields {
   id: ID;
+  /**
+   * 所属项目，可不属于任何项目。它不是计划内容的一部分：改它不产生历史版本，
+   * 也不算「计划被调整过」。旧版本的数据没有这个字段，等同于 null。
+   */
+  projectId?: ID | null;
   /** 完成状态由用户标记；未完成时累计投入不视为最终耗时。 */
   done: boolean;
   doneAt: Timestamp | null;
@@ -128,6 +144,41 @@ export interface PlanActivityRelation {
   /** manual：人工关联；suggested：采纳了系统推荐。 */
   source: 'manual' | 'suggested';
   createdAt: Timestamp;
+}
+
+// ---------- 项目 ----------
+
+export interface Project {
+  id: ID;
+  name: string;
+  /** 截止时间（DDL）：最晚需要完成的时间点。 */
+  deadline: Timestamp;
+  /** 预计总耗时（分钟）：用户对完成项目所需时间的预测，可不填。不参与任何推断。 */
+  estimateMin: number | null;
+  /** 第一次填写的预计总耗时。之后再改预计也保留它，用来回看当初的判断。 */
+  initialEstimateMin: number | null;
+  note: string;
+  /** 实际完成时间；null 表示进行中。项目状态由它决定。 */
+  completedAt: Timestamp | null;
+  /** 归档时间；null 表示未归档。归档只是把项目从日常视图里收起来，数据不变。 */
+  archivedAt: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/**
+ * 日期级分配：某一天给某个项目留多少时间，不指定具体时段。
+ * 具体时段就是带 projectId 的计划（Plan）；两者按天取较大值，不相加（见 projects.ts）。
+ */
+export interface Allocation {
+  /** `${projectId}|${day}`，保证一个项目在一天只有一条。 */
+  id: ID;
+  projectId: ID;
+  /** 本地日期，YYYY-MM-DD。 */
+  day: string;
+  minutes: number;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 
 // ---------- 分析 ----------
@@ -173,6 +224,8 @@ export interface Database {
   tags: Record<ID, Tag>;
   activityTagRelations: Record<ID, ActivityTagRelation>;
   savedAnalyses: Record<ID, SavedAnalysis>;
+  projects: Record<ID, Project>;
+  allocations: Record<ID, Allocation>;
 }
 
 export const COLLECTIONS = [
@@ -185,6 +238,8 @@ export const COLLECTIONS = [
   'tags',
   'activityTagRelations',
   'savedAnalyses',
+  'projects',
+  'allocations',
 ] as const;
 
 export type CollectionName = (typeof COLLECTIONS)[number];

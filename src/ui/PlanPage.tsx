@@ -1,10 +1,11 @@
 /** 计划页：安排某一天的日程。允许留白，不提示「还有多少时间没安排」。 */
 
-import { currentPlansOn } from '../domain/plans';
+import { currentPlansOn, suggestPlanStart } from '../domain/plans';
+import { activeProjects, projectDay, projectIdOfPlan } from '../domain/projects';
 import { HOUR, MINUTE, addDays, formatDay, formatDuration, relativeDayName, startOfDay } from '../domain/time';
 import { useDb } from '../store/store';
 import { actions } from '../store/actions';
-import { DateNav, rangeText } from './components';
+import { DateNav, projectMark, rangeText } from './components';
 import { DayGrid, type GridBlock } from './DayGrid';
 import { useNow, useUi } from './ui-state';
 
@@ -18,6 +19,11 @@ export function PlanPage() {
   const plans = currentPlansOn(db, day);
   const relative = relativeDayName(day, now);
 
+  // 这一天按天分配了时间、但还没全部排进具体时段的项目。
+  const unslotted = activeProjects(db)
+    .map((project) => ({ project, ms: projectDay(db, project.id, day).unslottedMs }))
+    .filter((x) => x.ms > 0);
+
   const blocks: GridBlock[] = plans.map((p) => ({
     id: p.id,
     start: p.start,
@@ -25,6 +31,7 @@ export function PlanPage() {
     title: p.name,
     meta: [
       rangeText(p.start, p.end, day),
+      projectIdOfPlan(db, p) ? projectMark(db.projects[projectIdOfPlan(db, p) as string].name) : '',
       `预留 ${formatDuration(p.end - p.start)}`,
       p.estimateMin !== null ? `预计 ${formatDuration(p.estimateMin * MINUTE)}` : '',
       p.done ? '已完成' : '',
@@ -49,11 +56,7 @@ export function PlanPage() {
 
   const add = () => {
     // 默认接在当天最后一项计划之后；今天则不早于此刻；都没有就从早上 9 点开始。
-    const quarter = 15 * MINUTE;
-    const lastEnd = plans.length ? Math.max(...plans.map((p) => p.end)) : null;
-    let start = lastEnd ?? day + 9 * HOUR;
-    if (day === today) start = Math.max(start, now);
-    start = Math.min(Math.ceil(start / quarter) * quarter, day + 23 * HOUR);
+    const start = suggestPlanStart(db, day, now);
     ui.openSheet({ kind: 'new-plan', start, end: start + HOUR });
   };
 
@@ -96,6 +99,26 @@ export function PlanPage() {
             </button>
           )}
         </div>
+        {unslotted.length > 0 && (
+          <div className="plan-hint" role="group" aria-label="这一天按天分配、还没定具体时段的项目">
+            <span className="tiny muted" title="已经按天分配给项目、还没排到具体时段的时间">未定时段</span>
+            <div className="chips">
+              {unslotted.map(({ project, ms }) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  className="chip dashed"
+                  onClick={() => {
+                    const start = suggestPlanStart(db, day, now);
+                    ui.openSheet({ kind: 'new-plan', start, end: start + Math.min(ms, 4 * HOUR), projectId: project.id, name: project.name });
+                  }}
+                >
+                  {project.name} · {formatDuration(ms)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </header>
       <div className="page-body">
         {plans.length === 0 && (

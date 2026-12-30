@@ -2,21 +2,39 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CompareBasis } from '../domain/compare';
+import type { DeadlineRange, ProjectStatus } from '../domain/projects';
 import { EMPTY_FILTER } from '../domain/stats';
-import { addDays, startOfDay } from '../domain/time';
+import { addDays, startOfDay, startOfWeek } from '../domain/time';
 import type { ActivityFilter, ID, RangeSpec } from '../domain/types';
 
-export type Tab = 'record' | 'timeline' | 'plan' | 'insights';
-const TABS: Tab[] = ['record', 'timeline', 'plan', 'insights'];
+export type Tab = 'record' | 'timeline' | 'project' | 'plan' | 'insights';
+const TABS: Tab[] = ['record', 'timeline', 'project', 'plan', 'insights'];
 
 export type SheetState =
   | { kind: 'activity'; id: ID }
   | { kind: 'new-activity'; start: number; end: number }
   | { kind: 'plan'; id: ID; focus: 'edit' | 'review'; day?: number; basis?: CompareBasis }
-  | { kind: 'new-plan'; start: number; end: number }
-  | { kind: 'activity-list'; title: string; ids: ID[] };
+  | { kind: 'new-plan'; start: number; end: number; projectId?: ID; name?: string }
+  | { kind: 'activity-list'; title: string; ids: ID[] }
+  /** 新建项目（不带 id）或编辑已有项目。 */
+  | { kind: 'project-form'; id?: ID }
+  /** 某个项目在某一天的安排：日期级分配、具体时段、当天的实际投入。 */
+  | { kind: 'project-day'; projectId: ID; day: number }
+  /** 把历史活动批量关联到项目。 */
+  | { kind: 'project-link'; projectId: ID };
 
 export type TimelineView = 'day' | 'week' | 'month';
+
+/** 项目页当前显示的内容。详情页记得自己是从哪里点进来的，返回时回到原处。 */
+export type ProjectView = { kind: 'overview' } | { kind: 'week' } | { kind: 'detail'; id: ID; from: 'overview' | 'week' };
+
+/** 周度分配表里每格显示什么。 */
+export type WeekMode = 'plan' | 'actual' | 'both';
+
+export interface ProjectListFilter {
+  status: ProjectStatus;
+  range: DeadlineRange;
+}
 
 export type InsightsView =
   | { kind: 'home' }
@@ -47,6 +65,17 @@ interface UiValue {
 
   planDay: number;
   setPlanDay(day: number): void;
+
+  projectView: ProjectView;
+  setProjectView(view: ProjectView): void;
+  /** 打开某个项目的详情（从别的页面跳过来时用）。 */
+  openProject(id: ID): void;
+  projectFilter: ProjectListFilter;
+  setProjectFilter(patch: Partial<ProjectListFilter>): void;
+  /** 周度分配表正在看的那一周（周一 00:00）和显示内容。 */
+  projectWeek: number;
+  projectWeekMode: WeekMode;
+  setProjectWeek(patch: Partial<{ week: number; mode: WeekMode }>): void;
 
   insightsRange: RangeSpec;
   setInsightsRange(range: RangeSpec): void;
@@ -87,6 +116,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
     const now = new Date();
     return now.getHours() >= 20 ? addDays(startOfDay(now.getTime()), 1) : startOfDay(now.getTime());
   });
+  const [projectView, setProjectView] = useState<ProjectView>({ kind: 'overview' });
+  const [projectFilter, setProjectFilterState] = useState<ProjectListFilter>({ status: 'active', range: { preset: 'all' } });
+  const [projectWeek, setProjectWeekState] = useState(() => ({ week: startOfWeek(Date.now()), mode: 'plan' as WeekMode }));
   const [insightsRange, setInsightsRange] = useState<RangeSpec>({ preset: 'week' });
   const [insightsView, setInsightsView] = useState<InsightsView>({ kind: 'home' });
   const [toastState, setToastState] = useState<{ message: string; action: ToastAction | null } | null>(null);
@@ -134,6 +166,17 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const replaceSheet = useCallback((sheet: SheetState) => setSheets((s) => [...s.slice(0, -1), sheet]), []);
   const closeSheet = useCallback(() => setSheets((s) => s.slice(0, -1)), []);
   const setTimeline = useCallback<UiValue['setTimeline']>((patch) => setTimelineState((t) => ({ ...t, ...patch })), []);
+  const setProjectFilter = useCallback<UiValue['setProjectFilter']>((patch) => setProjectFilterState((f) => ({ ...f, ...patch })), []);
+  const setProjectWeek = useCallback<UiValue['setProjectWeek']>((patch) => setProjectWeekState((w) => ({ ...w, ...patch })), []);
+  const openProject = useCallback(
+    (id: ID) => {
+      // 已经在项目页里时，返回要回到刚才所在的地方；从别的页面跳过来则回到总览。
+      setProjectView((v) => ({ kind: 'detail', id, from: v.kind === 'detail' ? v.from : v.kind }));
+      setSheets([]);
+      setTab('project');
+    },
+    [setTab],
+  );
   const goToDay = useCallback(
     (day: number) => {
       setTimelineState((t) => ({ ...t, day: startOfDay(day), view: 'day' }));
@@ -160,6 +203,14 @@ export function UiProvider({ children }: { children: ReactNode }) {
       goToDay,
       planDay,
       setPlanDay,
+      projectView,
+      setProjectView,
+      openProject,
+      projectFilter,
+      setProjectFilter,
+      projectWeek: projectWeek.week,
+      projectWeekMode: projectWeek.mode,
+      setProjectWeek,
       insightsRange,
       setInsightsRange,
       insightsView,
@@ -168,7 +219,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       toastAction: toastState?.action ?? null,
       toast,
     }),
-    [tab, setTab, sheets, openSheet, replaceSheet, closeSheet, timeline, setTimeline, goToDay, planDay, insightsRange, insightsView, toastState, toast],
+    [tab, setTab, sheets, openSheet, replaceSheet, closeSheet, timeline, setTimeline, goToDay, planDay, projectView, openProject, projectFilter, setProjectFilter, projectWeek, setProjectWeek, insightsRange, insightsView, toastState, toast],
   );
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;

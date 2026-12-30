@@ -1,6 +1,7 @@
 /** 通用界面部件。全站只用这一套，保持统一的视觉语言。 */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { projectIdOfActivity } from '../domain/projects';
 import { activityHasTag, tagsSorted } from '../domain/tags';
 import { type CategoryKey } from '../domain/stats';
 import { dayKey, formatClock, formatDayShort, formatDuration, formatMoment, fromDateInput, isSameDay } from '../domain/time';
@@ -26,6 +27,9 @@ export function durationText(a: Pick<Activity, 'start' | 'end'>): string {
   return a.start === null ? '时长未知' : formatDuration(a.end - a.start);
 }
 
+/** 一行文字里提到项目时的统一写法，和标签、分类区分开。 */
+export const projectMark = (name: string) => `◆ ${name}`;
+
 // ---------- 图标 ----------
 
 const path = (d: string) => (
@@ -38,6 +42,7 @@ export const Icons = {
   record: path('M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15A2.5 2.5 0 0 1 5 12.5z'),
   timeline: path('M7 4v16M11 5.5h7v4h-7zM11 13h5v5.5h-5z'),
   plan: path('M5 7.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM5 10.5h14M9 3.5v3.5M15 3.5v3.5'),
+  project: path('M6.5 20.5V4M6.5 5h11l-2.6 3.75L17.5 12.5h-11'),
   insights: path('M5 19v-7M10 19V5M15 19v-5M20 19V9'),
   close: path('M6 6l12 12M18 6L6 18'),
   plus: path('M12 5v14M5 12h14'),
@@ -270,9 +275,10 @@ export function CommitInput(props: {
 
 // ---------- 活动列表行 ----------
 
-export function ActivityRow(props: { db: Database; activity: Activity; onClick?: () => void; leading?: ReactNode; trailing?: ReactNode }) {
+export function ActivityRow(props: { db: Database; activity: Activity; onClick?: () => void; leading?: ReactNode; trailing?: ReactNode; hideProject?: boolean }) {
   const { db, activity: a } = props;
   const tags = tagsSorted(db).filter((t) => activityHasTag(db, a.id, t.id));
+  const projectId = props.hideProject ? null : projectIdOfActivity(db, a.id);
   const main = (
     <>
       <CategoryDot category={a.categoryId ?? 'none'} />
@@ -282,6 +288,7 @@ export function ActivityRow(props: { db: Database; activity: Activity; onClick?:
         </span>
         <span className="list-sub num">
           {datedRangeText(a.start, a.end)}
+          {projectId && ` · ${projectMark(db.projects[projectId].name)}`}
           {tags.length > 0 && ` · ${tags.map((t) => t.name).join('、')}`}
         </span>
       </span>

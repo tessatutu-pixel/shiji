@@ -1,7 +1,7 @@
 /** 数据与备份：多设备同步、完整 JSON 备份与导入（合并或替换）、CSV 导出。 */
 
 import { useEffect, useRef, useState } from 'react';
-import { activitiesCSV, exportBackup, messagesCSV, parseBackupFile, plansCSV } from '../domain/backup';
+import { activitiesCSV, exportBackup, messagesCSV, parseBackupFile, plansCSV, projectsCSV } from '../domain/backup';
 import type { SyncState } from '../domain/sync';
 import { DAY, dayKey, formatDay, startOfDay } from '../domain/time';
 import type { Database } from '../domain/types';
@@ -16,7 +16,7 @@ import { useUi } from './ui-state';
 const count = (table: object) => Object.keys(table).length;
 
 function describe(db: Database): string {
-  return `${count(db.messages)} 条原始消息、${count(db.activities)} 条活动、${Object.values(db.plans).filter((p) => p.deletedAt === null).length} 项计划、${count(db.tags)} 个标签`;
+  return `${count(db.messages)} 条原始消息、${count(db.activities)} 条活动、${Object.values(db.plans).filter((p) => p.deletedAt === null).length} 项计划、${count(db.tags)} 个标签${count(db.projects) ? `、${count(db.projects)} 个项目` : ''}`;
 }
 
 function backupText(at: number | null): string {
@@ -109,7 +109,7 @@ export function DataView({ onBack }: { onBack: () => void }) {
 
         <section className="card stack tight">
           <h2 className="section-title">完整备份（JSON）</h2>
-          <p className="small muted">包含原始消息、活动、计划及其全部历史版本、关联关系、标签与每一条判断、已保存的分析视图，可原样恢复。</p>
+          <p className="small muted">包含原始消息、活动、计划及其全部历史版本、关联关系、标签与每一条判断、项目及其时间分配、已保存的分析视图，可原样恢复。</p>
           <div className="row wrap">
             <button type="button" className="btn primary" onClick={() => void exportBackupFile()}>
               导出备份
@@ -168,6 +168,9 @@ export function DataView({ onBack }: { onBack: () => void }) {
             </button>
             <button type="button" className="btn" onClick={() => exportCSV('计划', plansCSV(db))}>
               计划
+            </button>
+            <button type="button" className="btn" onClick={() => exportCSV('项目', projectsCSV(db, Date.now()))}>
+              项目
             </button>
           </div>
         </section>

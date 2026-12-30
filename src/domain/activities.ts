@@ -4,6 +4,7 @@
  */
 
 import { activitiesSorted, omit, put } from './db';
+import { projectIdOfActivity, projectIdOfPlan } from './projects';
 import { relationId } from './tags';
 import type { Activity, ActivityTagRelation, CategoryId, Database, ID, TagJudgment, TimeSource } from './types';
 
@@ -78,6 +79,8 @@ export interface ManualActivityInput {
   end: number;
   categoryId?: CategoryId | null;
   note?: string;
+  /** 所属项目，可不填，之后也能再关联。 */
+  projectId?: ID | null;
 }
 
 /** 补记一段遗漏的活动（不产生原始消息）。 */
@@ -85,6 +88,7 @@ export function addManualActivity(db: Database, input: ManualActivityInput, now:
   const name = input.name.trim();
   if (!name) throw new Error('活动名称不能为空');
   if (input.start >= input.end) throw new Error('开始时间需要早于结束时间');
+  if (input.projectId && !db.projects[input.projectId]) throw new Error('所选的项目已经不存在');
   const activity: Activity = {
     id,
     name,
@@ -98,12 +102,13 @@ export function addManualActivity(db: Database, input: ManualActivityInput, now:
     createdAt: now,
     updatedAt: now,
   };
+  if (input.projectId) activity.projectId = input.projectId;
   return { ...db, activities: put(db.activities, activity) };
 }
 
 /**
  * 在 at 处把一条活动拆成两段。
- * 前段保留原 id；后段使用 newActivityId，并继承分类、标签判断、计划关联和来源消息。
+ * 前段保留原 id；后段使用 newActivityId，并继承分类、标签判断、计划关联、所属项目和来源消息。
  */
 export function splitActivity(
   db: Database,
@@ -152,6 +157,7 @@ export function splitActivity(
  *  - 分类：已分类的各条一致则沿用，冲突则回到未分类；
  *  - 标签：任一条属于即属于；全部判断为不属于才算不属于；否则回到尚未判断；
  *  - 计划关联：沿用按时间顺序找到的第一个；
+ *  - 项目：各段归属的项目一致则沿用，不一致则回到不属于任何项目，由用户重新指定；
  *  - 来源消息取并集。
  */
 export function mergeActivities(db: Database, ids: ID[], now: number): Database {
@@ -176,6 +182,8 @@ export function mergeActivities(db: Database, ids: ID[], now: number): Database 
   }
 
   const classified = [...new Set(list.map((a) => a.categoryId).filter((c): c is CategoryId => c !== null))];
+  // 合并前各段实际归属的项目（含从计划继承的）。
+  const projectIds = [...new Set(list.map((a) => projectIdOfActivity(db, a.id)).filter((p): p is ID => p !== null))];
   const merged: Activity = {
     ...keep,
     name: [...new Set(list.map((a) => a.name))].join(' + '),
@@ -215,6 +223,13 @@ export function mergeActivities(db: Database, ids: ID[], now: number): Database 
   if (firstLink) {
     planRelations = put(planRelations, { ...firstLink, id: `${firstLink.planId}|${keep.id}`, activityId: keep.id });
   }
+
+  // 项目：只有在跟随计划得不到想要的结果时，才在活动上明确记下。
+  const project = projectIds.length === 1 ? projectIds[0] : null;
+  const linkedPlan = firstLink ? db.plans[firstLink.planId] : null;
+  const inherited = linkedPlan ? projectIdOfPlan(db, linkedPlan) : null;
+  if (project === inherited) delete merged.projectId;
+  else merged.projectId = project;
 
   return {
     ...db,

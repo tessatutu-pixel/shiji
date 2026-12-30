@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { compareDay, planIdOfActivity, suggestLinks, type CompareBasis, type CompareRow, type DayComparison, type PlanState } from '../domain/compare';
 import { activitiesInRange } from '../domain/db';
 import { originalPlansOn } from '../domain/plans';
+import { projectIdOfActivity, projectIdOfPlan } from '../domain/projects';
 import { isEmptyFilter, matchesFilter } from '../domain/stats';
 import {
   DAY,
@@ -28,7 +29,7 @@ import {
 import type { Activity, ActivityFilter, Database } from '../domain/types';
 import { actions } from '../store/actions';
 import { useDb } from '../store/store';
-import { CategoryFilter, DateNav, Group, Icons, Segmented, Sheet, TagFilter, durationText, rangeText } from './components';
+import { CategoryFilter, DateNav, Group, Icons, Segmented, Sheet, TagFilter, durationText, projectMark, rangeText } from './components';
 import { DayGrid, type GridBlock } from './DayGrid';
 import { useNow, useUi } from './ui-state';
 
@@ -231,12 +232,13 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
   const actual: GridBlock[] = activities.map((a) => {
     const planId = compare ? planIdOfActivity(db, a.id) : null;
     const plan = planId ? db.plans[planId] : null;
+    const projectId = projectIdOfActivity(db, a.id);
     return {
       id: a.id,
       start: a.start,
       end: a.end,
       title: a.name,
-      meta: `${rangeText(a.start, a.end, day)} · ${durationText(a)}${plan ? ` · 计划：${plan.name}` : ''}`,
+      meta: `${rangeText(a.start, a.end, day)} · ${durationText(a)}${projectId ? ` · ${projectMark(db.projects[projectId].name)}` : ''}${plan ? ` · 计划：${plan.name}` : ''}`,
       tone: a.categoryId ?? 'none',
       dimmed: filtering && !matchesFilter(db, a, filter),
       onClick: () => ui.openSheet({ kind: 'activity', id: a.id }),
@@ -267,7 +269,7 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
     start: row.planned.start,
     end: row.planned.end,
     title: row.planned.name,
-    meta: `${rangeText(row.planned.start, row.planned.end, day)} · ${STATE_LABEL[row.state]}`,
+    meta: `${rangeText(row.planned.start, row.planned.end, day)} · ${STATE_LABEL[row.state]}${projectIdOfPlan(db, row.plan) ? ` · ${projectMark(db.projects[projectIdOfPlan(db, row.plan) as string].name)}` : ''}`,
     tone: row.planned.categoryId ?? 'none',
     kind: row.changedSince ? 'ghost' : 'plan',
     onClick: () => ui.openSheet({ kind: 'plan', id: row.plan.id, focus: 'review', day, basis }),

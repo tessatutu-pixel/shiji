@@ -8,6 +8,7 @@ import { executionOf, planIdOfActivity, type CompareBasis } from '../domain/comp
 import { activitiesInRange } from '../domain/db';
 import { estimateDeviation, historyFor } from '../domain/estimate';
 import { baselineVersion, planVersions, type PlanInput } from '../domain/plans';
+import { projectDay, projectIdOfPlan } from '../domain/projects';
 import { SIMILAR_THRESHOLD, similarity } from '../domain/similarity';
 import {
   MINUTE,
@@ -25,6 +26,7 @@ import type { Activity, CategoryId, Database, ID, Plan, PlanFields } from '../do
 import { actions } from '../store/actions';
 import { useDb } from '../store/store';
 import { ActivityRow, CategoryPicker, ConfirmButton, Field, Group, Sheet, TagFilter, rangeText } from './components';
+import { ProjectSelect, deadlineText, selectableProjects } from './ProjectShared';
 import { useNow, useUi } from './ui-state';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -40,9 +42,11 @@ interface Draft {
   categoryId: CategoryId | null;
   tagIds: ID[];
   note: string;
+  /** 所属项目。不属于计划内容：改它不产生历史版本。 */
+  projectId: ID | null;
 }
 
-function toDraft(f: PlanFields): Draft {
+function toDraft(f: PlanFields, projectId: ID | null = null): Draft {
   return {
     name: f.name,
     date: dayKey(f.start),
@@ -52,6 +56,7 @@ function toDraft(f: PlanFields): Draft {
     categoryId: f.categoryId,
     tagIds: f.tagIds,
     note: f.note,
+    projectId,
   };
 }
 
@@ -71,7 +76,7 @@ function fromDraft(d: Draft): PlanInput {
   if (!times) throw new Error('请填写完整的日期和起止时间');
   const estimate = d.estimate.trim() === '' ? null : Number(d.estimate);
   if (estimate !== null && (!Number.isFinite(estimate) || estimate <= 0)) throw new Error('预计耗时请填写大于 0 的分钟数');
-  return { name: d.name, ...times, estimateMin: estimate, categoryId: d.categoryId, tagIds: d.tagIds, note: d.note };
+  return { name: d.name, ...times, estimateMin: estimate, categoryId: d.categoryId, tagIds: d.tagIds, note: d.note, projectId: d.projectId };
 }
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
@@ -144,7 +149,42 @@ function HistoryPanel({ db, name }: { db: Database; name: string }) {
 const RESERVE_PRESETS = [30, 45, 60, 90, 120, 180];
 const ESTIMATE_PRESETS = [15, 30, 45, 60, 90, 120];
 
+/**
+ * 所属项目（可不选）。还没有任何项目时整块不出现，普通日程的填写步骤不变。
+ * 选了项目后，顺带说明这一天按天给它分配了多少、其中多少已经排进具体时段。
+ */
+function ProjectField({ db, draft, times, now, onChange }: { db: Database; draft: Draft; times: { start: number; end: number } | null; now: number; onChange: (patch: Partial<Draft>) => void }) {
+  if (selectableProjects(db, draft.projectId).length === 0) return null;
+  const project = draft.projectId ? db.projects[draft.projectId] : null;
+  const cell = project && times ? projectDay(db, project.id, startOfDay(times.start)) : null;
+  return (
+    <Group
+      label="所属项目（可不选）"
+      hint={
+        project ? (
+          <>
+            {deadlineText(project.deadline, now)} 截止。
+            {cell && cell.allocMs > 0 && ` 这一天按天分配了 ${formatDuration(cell.allocMs)}，${cell.slotMs > 0 ? `已保存的具体时段共 ${formatDuration(cell.slotMs)}` : '还没有排进具体时段'}；两者不会重复计算。`}
+          </>
+        ) : undefined
+      }
+    >
+      <ProjectSelect
+        db={db}
+        value={draft.projectId}
+        ariaLabel="所属项目"
+        onChange={(projectId) => {
+          const picked = projectId ? db.projects[projectId] : null;
+          // 名称还空着时，先用项目名占位，省得再打一遍。
+          onChange(picked && !draft.name.trim() ? { projectId, name: picked.name } : { projectId });
+        }}
+      />
+    </Group>
+  );
+}
+
 function PlanForm({ db, draft, onChange, autoFocus }: { db: Database; draft: Draft; onChange: (d: Draft) => void; autoFocus?: boolean }) {
+  const now = useNow();
   const [historyOpen, setHistoryOpen] = useState(false);
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const times = draftTimes(draft);
@@ -201,6 +241,8 @@ function PlanForm({ db, draft, onChange, autoFocus }: { db: Database; draft: Dra
           </button>
         </div>
       </div>
+
+      <ProjectField db={db} draft={draft} times={times} now={now} onChange={set} />
 
       <Group
         label={`预留时长${reserveMin !== null && reserveMin > 0 ? `：${formatDuration(reserveMin * MINUTE)}${times && startOfDay(times.end) !== startOfDay(times.start) ? '（到次日）' : ''}` : ''}`}
@@ -273,17 +315,19 @@ function PlanForm({ db, draft, onChange, autoFocus }: { db: Database; draft: Dra
 
 // ---------- 新建 ----------
 
-export function NewPlanSheet({ start, end, onClose }: { start: number; end: number; onClose: () => void }) {
+export function NewPlanSheet({ start, end, projectId, name, onClose }: { start: number; end: number; projectId?: ID; name?: string; onClose: () => void }) {
   const db = useDb();
   const ui = useUi();
-  const [draft, setDraft] = useState<Draft>(() => toDraft({ name: '', start, end, estimateMin: null, categoryId: null, tagIds: [], note: '' }));
+  const [draft, setDraft] = useState<Draft>(() => toDraft({ name: name ?? '', start, end, estimateMin: null, categoryId: null, tagIds: [], note: '' }, projectId && db.projects[projectId] ? projectId : null));
+  // 在项目页里排时段时，不去动计划页正在看的日期。
+  const fromProject = ui.tab === 'project';
   const [error, setError] = useState('');
 
   const submit = () => {
     try {
       const input = fromDraft(draft);
       actions.createPlan(input);
-      ui.setPlanDay(startOfDay(input.start));
+      if (!fromProject) ui.setPlanDay(startOfDay(input.start));
       ui.toast('已加入计划');
       onClose();
     } catch (e) {
@@ -447,7 +491,7 @@ export function PlanSheet({ id, focus, day, basis, onClose }: { id: ID; focus: '
   const db = useDb();
   const now = useNow();
   const plan = db.plans[id];
-  const [draft, setDraft] = useState<Draft | null>(() => (plan ? toDraft(plan) : null));
+  const [draft, setDraft] = useState<Draft | null>(() => (plan ? toDraft(plan, projectIdOfPlan(db, plan)) : null));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -461,7 +505,7 @@ export function PlanSheet({ id, focus, day, basis, onClose }: { id: ID; focus: '
   // 从对照页点进来时，执行情况沿用对照页正在用的基准，两边的数字才对得上。
   const reviewBasis: { planned: PlanFields; origin: 'original' | 'added' | 'current' } =
     focus === 'review' && basis !== 'current' && base ? { planned: base.version, origin: base.origin } : { planned: plan, origin: 'current' };
-  const dirty = !sameDraft(draft, toDraft(plan));
+  const dirty = !sameDraft(draft, toDraft(plan, projectIdOfPlan(db, plan)));
   const started = now >= plan.start || versions.length > 1;
 
   const save = () => {

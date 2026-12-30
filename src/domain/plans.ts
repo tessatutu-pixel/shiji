@@ -11,7 +11,7 @@
  */
 
 import { memo, put } from './db';
-import { DAY, addDays } from './time';
+import { DAY, HOUR, MINUTE, addDays } from './time';
 import type { CategoryId, Database, ID, Plan, PlanFields, PlanVersion } from './types';
 
 export interface PlanInput {
@@ -22,6 +22,8 @@ export interface PlanInput {
   categoryId?: CategoryId | null;
   tagIds?: ID[];
   note?: string;
+  /** 所属项目，可不填。它不属于计划内容，修改它不产生历史版本。 */
+  projectId?: ID | null;
 }
 
 function normalize(input: PlanInput): PlanFields {
@@ -95,6 +97,12 @@ function appendVersion(db: Database, plan: Plan, change: PlanVersion['change'], 
   return { ...db, plans: put(db.plans, plan), planVersions: put(db.planVersions, version) };
 }
 
+function checkProject(db: Database, projectId: ID | null | undefined): ID | null {
+  if (!projectId) return null;
+  if (!db.projects[projectId]) throw new Error('所选的项目已经不存在');
+  return projectId;
+}
+
 export function createPlan(db: Database, input: PlanInput, now: number, ids: { planId: ID; versionId: ID }): Database {
   const plan: Plan = {
     ...normalize(input),
@@ -105,16 +113,28 @@ export function createPlan(db: Database, input: PlanInput, now: number, ids: { p
     createdAt: now,
     updatedAt: now,
   };
+  const projectId = checkProject(db, input.projectId);
+  if (projectId) plan.projectId = projectId;
   return appendVersion(db, plan, 'created', now, ids.versionId);
 }
 
-/** 修改计划（含移动）。内容确有变化时才追加新版本。 */
+/**
+ * 修改计划（含移动）。内容确有变化时才追加新版本；
+ * 只改了所属项目时不产生版本——项目归属不是计划内容，对照时也不算「调整过」。
+ */
 export function updatePlan(db: Database, id: ID, patch: Partial<PlanInput>, now: number, versionId: ID): Database {
   const plan = db.plans[id];
   if (!plan || plan.deletedAt !== null) return db;
   const fields = normalize({ ...fieldsOf(plan), ...patch });
-  if (sameFields(fields, plan)) return db;
-  return appendVersion(db, { ...plan, ...fields, updatedAt: now }, 'edited', now, versionId);
+  const current = plan.projectId ?? null;
+  const projectId = patch.projectId === undefined || (patch.projectId ?? null) === current ? current : checkProject(db, patch.projectId);
+  if (sameFields(fields, plan)) {
+    if (projectId === current) return db;
+    return { ...db, plans: put(db.plans, { ...plan, projectId, updatedAt: now }) };
+  }
+  const next: Plan = { ...plan, ...fields, updatedAt: now };
+  if (projectId !== current) next.projectId = projectId;
+  return appendVersion(db, next, 'edited', now, versionId);
 }
 
 /** 整体移动到新的开始时间，预留时长不变。 */
@@ -145,6 +165,18 @@ export function currentPlansOn(db: Database, dayStart: number): Plan[] {
   return Object.values(db.plans)
     .filter((p) => p.deletedAt === null && within(p.start, dayStart))
     .sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/**
+ * 新增一项计划时默认的开始时刻：接在当天最后一项计划之后；
+ * 今天则不早于此刻；当天还没有安排就从早上 9 点开始。取整到 15 分钟。
+ */
+export function suggestPlanStart(db: Database, dayStart: number, now: number): number {
+  const quarter = 15 * MINUTE;
+  const plans = currentPlansOn(db, dayStart);
+  let start = plans.length ? Math.max(...plans.map((p) => p.end)) : dayStart + 9 * HOUR;
+  if (now >= dayStart && now < addDays(dayStart, 1)) start = Math.max(start, now);
+  return Math.min(Math.ceil(start / quarter) * quarter, dayStart + 23 * HOUR);
 }
 
 export interface BaselineEntry {

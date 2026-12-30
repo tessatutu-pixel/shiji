@@ -6,6 +6,8 @@ import { useDevice } from './device';
 import { InsightsPage } from './InsightsPage';
 import { PlanPage } from './PlanPage';
 import { NewPlanSheet, PlanSheet } from './PlanSheet';
+import { ProjectDaySheet, ProjectFormSheet, ProjectLinkSheet } from './ProjectSheets';
+import { ProjectsPage } from './ProjectsPage';
 import { RecordPage } from './RecordPage';
 import { TimelinePage } from './TimelinePage';
 import { UiProvider, useUi, type Tab } from './ui-state';
@@ -13,6 +15,7 @@ import { UiProvider, useUi, type Tab } from './ui-state';
 const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
   { id: 'record', label: '记录', icon: Icons.record },
   { id: 'timeline', label: '时间线', icon: Icons.timeline },
+  { id: 'project', label: '项目', icon: Icons.project },
   { id: 'plan', label: '计划', icon: Icons.plan },
   { id: 'insights', label: '洞察', icon: Icons.insights },
 ];
@@ -49,9 +52,15 @@ function SheetHost() {
     case 'plan':
       return <PlanSheet key={sheet.id} id={sheet.id} focus={sheet.focus} day={sheet.day} basis={sheet.basis} onClose={close} />;
     case 'new-plan':
-      return <NewPlanSheet start={sheet.start} end={sheet.end} onClose={close} />;
+      return <NewPlanSheet start={sheet.start} end={sheet.end} projectId={sheet.projectId} name={sheet.name} onClose={close} />;
     case 'activity-list':
       return <ActivityListSheet title={sheet.title} ids={sheet.ids} onClose={close} />;
+    case 'project-form':
+      return <ProjectFormSheet key={sheet.id ?? 'new'} id={sheet.id} onClose={close} />;
+    case 'project-day':
+      return <ProjectDaySheet key={`${sheet.projectId}|${sheet.day}`} projectId={sheet.projectId} day={sheet.day} onClose={close} />;
+    case 'project-link':
+      return <ProjectLinkSheet key={sheet.projectId} projectId={sheet.projectId} onClose={close} />;
   }
 }
 
@@ -99,6 +108,7 @@ function Shell() {
         )}
         {ui.tab === 'record' && <RecordPage />}
         {ui.tab === 'timeline' && <TimelinePage />}
+        {ui.tab === 'project' && <ProjectsPage />}
         {ui.tab === 'plan' && <PlanPage />}
         {ui.tab === 'insights' && <InsightsPage />}
       </main>

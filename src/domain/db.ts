@@ -25,6 +25,8 @@ export function emptyDatabase(): Database {
     tags: {},
     activityTagRelations: {},
     savedAnalyses: {},
+    projects: {},
+    allocations: {},
   };
 }
 

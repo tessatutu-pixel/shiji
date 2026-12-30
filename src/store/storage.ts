@@ -6,7 +6,8 @@
  * 与历史数据总量无关。
  *
  * 另有一个 syncMeta store 保存同步信息（删除标记和少量修改时间，见 domain/sync.ts），
- * 与数据在同一个事务里写入。它从第 2 版加入；从第 1 版升级时只是多建这一个 store，原有数据不动。
+ * 与数据在同一个事务里写入。它从第 2 版加入；第 3 版加入 projects、allocations 两个 store。
+ * 每次升级都只是补建缺少的 store，原有数据不动。
  */
 
 import { CATEGORIES, emptyDatabase } from '../domain/db';
@@ -22,7 +23,7 @@ export interface Storage {
   close(): void;
 }
 
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const META_STORE = 'syncMeta';
 const STORES = [...COLLECTIONS, META_STORE];
 

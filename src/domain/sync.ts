@@ -203,6 +203,13 @@ function repair(draft: Draft) {
     if (v.planId in tables.plans) continue;
     remove(draft, 'planVersions', id, Math.max(timeIn(draft, 'planVersions', id), timeIn(draft, 'plans', v.planId)));
   }
+
+  // 日期级分配：对应的项目已经不存在。
+  // （计划和活动上指向已删除项目的 projectId 不用清理：读取时一律当作不属于任何项目。）
+  for (const [id, a] of Object.entries(tables.allocations as Record<string, { projectId: string }>)) {
+    if (a.projectId in tables.projects) continue;
+    remove(draft, 'allocations', id, Math.max(timeIn(draft, 'allocations', id), timeIn(draft, 'projects', a.projectId)));
+  }
 }
 
 function sameMeta(a: SyncMeta, b: SyncMeta): boolean {

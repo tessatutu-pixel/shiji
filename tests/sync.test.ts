@@ -6,6 +6,7 @@ import { exportBackup, parseBackupFile } from '../src/domain/backup';
 import { linkActivity, planIdOfActivity } from '../src/domain/compare';
 import { emptyDatabase } from '../src/domain/db';
 import { createPlan } from '../src/domain/plans';
+import { createProject, deleteProject, projectDay, projectIdOfActivity, projectIdOfPlan, setActivitiesProject, setAllocation, updateProject } from '../src/domain/projects';
 import { sendMessage } from '../src/domain/record';
 import { mergeStates, stampChanges, type SyncState } from '../src/domain/sync';
 import { createTag, deleteTag, setTagStatus, tagStatusOf } from '../src/domain/tags';
@@ -185,6 +186,61 @@ describe('合并两份数据', () => {
     expect(planIdOfActivity(merged.state.db, 'a2')).toBe('p2');
     expect(Object.keys(merged.state.db.planActivityRelations)).toHaveLength(1);
     expect(mergeStates(laptop.state, phone.state).state).toEqual(merged.state);
+  });
+
+  it('项目与日期级分配：各自新增的都保留；同一项目同一天两边都分配过，以较新的为准', () => {
+    const phone = base().edit((db) => createProject(db, { name: '论文实验', deadline: at(11, 22) }, T0, 'pj1'), T0);
+    const laptop = clone(phone);
+    phone.edit((db) => setAllocation(db, 'pj1', at(7, 0), 120, later(1)), later(1));
+    phone.edit((db) => setAllocation(db, 'pj1', at(8, 0), 60, later(1)), later(1));
+    laptop.edit((db) => setAllocation(db, 'pj1', at(7, 0), 180, later(2)), later(2));
+    laptop.edit((db) => createProject(db, { name: '周报', deadline: at(9, 16) }, later(2), 'pj2'), later(2));
+    laptop.edit((db) => setActivitiesProject(db, ['a2'], 'pj1', later(3)), later(3));
+
+    const merged = mergeStates(phone.state, laptop.state);
+    expect(Object.keys(merged.state.db.projects).sort()).toEqual(['pj1', 'pj2']);
+    // 同一天只有一条分配，不会变成 2 + 3 = 5 小时
+    expect(Object.values(merged.state.db.allocations)).toHaveLength(2);
+    expect(projectDay(merged.state.db, 'pj1', at(7, 0)).allocMs).toBe(180 * 60_000);
+    expect(projectDay(merged.state.db, 'pj1', at(8, 0)).allocMs).toBe(60 * 60_000);
+    expect(projectIdOfActivity(merged.state.db, 'a2')).toBe('pj1');
+    expect(mergeStates(laptop.state, phone.state).state).toEqual(merged.state);
+  });
+
+  it('取消某一天的分配会传播到另一台设备', () => {
+    const phone = base()
+      .edit((db) => createProject(db, { name: '论文实验', deadline: at(11, 22) }, T0, 'pj1'), T0)
+      .edit((db) => setAllocation(db, 'pj1', at(7, 0), 120, T0), T0);
+    const laptop = clone(phone);
+    phone.edit((db) => setAllocation(db, 'pj1', at(7, 0), 0, later(5)), later(5));
+    const merged = mergeStates(laptop.state, phone.state);
+    expect(merged.state.db.allocations).toEqual({});
+    expect(merged.changedLocal).toBe(true);
+  });
+
+  it('一边删了项目，另一边同时给它分配时间、安排计划：分配随项目清理，计划保留但不再属于项目', () => {
+    const phone = base().edit((db) => createProject(db, { name: '论文实验', deadline: at(11, 22) }, T0, 'pj1'), T0);
+    const laptop = clone(phone);
+    laptop.edit((db) => setAllocation(db, 'pj1', at(7, 0), 120, later(1)), later(1));
+    laptop.edit((db) => createPlan(db, { name: '跑实验', start: at(7, 9), end: at(7, 11), projectId: 'pj1' }, later(1), { planId: 'p1', versionId: 'v1' }), later(1));
+    phone.edit((db) => deleteProject(db, 'pj1', later(2)), later(2));
+
+    const merged = mergeStates(phone.state, laptop.state);
+    expect(merged.state.db.projects).toEqual({});
+    expect(merged.state.db.allocations).toEqual({});
+    expect(merged.state.meta['allocations/pj1|2026-01-07']).toEqual({ t: later(2), d: true });
+    expect(merged.state.db.plans.p1.name).toBe('跑实验');
+    expect(projectIdOfPlan(merged.state.db, merged.state.db.plans.p1)).toBeNull();
+    expect(mergeStates(laptop.state, phone.state).state).toEqual(merged.state);
+  });
+
+  it('一边删了项目，另一边在那之后又改了它：保留修改', () => {
+    const phone = base().edit((db) => createProject(db, { name: '论文实验', deadline: at(11, 22) }, T0, 'pj1'), T0);
+    const laptop = clone(phone);
+    phone.edit((db) => deleteProject(db, 'pj1', later(2)), later(2));
+    laptop.edit((db) => updateProject(db, 'pj1', { deadline: at(12, 22) }, later(5)), later(5));
+    const merged = mergeStates(phone.state, laptop.state);
+    expect(merged.state.db.projects.pj1.deadline).toBe(at(12, 22));
   });
 
   it('两份相同的数据合并后没有变化，并且直接沿用原来的对象', () => {

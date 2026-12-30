@@ -5,12 +5,14 @@ import { neighborsOf } from '../domain/activities';
 import { gapsOn, nextSegment } from '../domain/backfill';
 import { planIdOfActivity } from '../domain/compare';
 import { currentPlansOn, originalPlansOn } from '../domain/plans';
+import { inheritedProjectId, projectIdOfActivity } from '../domain/projects';
 import { tagStatusOf, tagsSorted } from '../domain/tags';
 import { MINUTE, formatClock, formatDay, formatDuration, fromLocalInput, startOfDay, toLocalInput } from '../domain/time';
 import type { Activity, CategoryId, Database, ID, TimeSource } from '../domain/types';
 import { actions } from '../store/actions';
 import { useDb } from '../store/store';
 import { CategoryPicker, CommitInput, ConfirmButton, Field, Group, Sheet, rangeText } from './components';
+import { projectOptionLabel, selectableProjects } from './ProjectShared';
 import { TimeRangeEditor, type TimeRange } from './TimeRangeEditor';
 import { useNow, useUi } from './ui-state';
 
@@ -169,6 +171,66 @@ function PlanLink({ db, a }: { db: Database; a: Activity }) {
   );
 }
 
+// ---------- 所属项目 ----------
+
+/**
+ * 活动归到哪个项目。记录时不用选，事后在这里关联、修改或取消。
+ * 活动对应的计划属于某个项目时，默认跟随它；也可以改成别的项目或不属于任何项目。
+ * 还没有任何项目时整块不出现。
+ */
+function ProjectLink({ db, a }: { db: Database; a: Activity }) {
+  const ui = useUi();
+  const inherited = inheritedProjectId(db, a.id);
+  const effective = projectIdOfActivity(db, a.id);
+  const projects = selectableProjects(db, effective);
+  if (projects.length === 0 && !inherited) return null;
+
+  const following = a.projectId === undefined && inherited !== null;
+  const current = effective ? db.projects[effective] : null;
+
+  return (
+    <Field
+      label="所属项目"
+      hint={
+        current ? (
+          <>
+            这段时间计入「{current.name}」的实际投入。{' '}
+            <button
+              type="button"
+              className="text-btn"
+              onClick={(e) => {
+                e.preventDefault();
+                ui.openProject(current.id);
+              }}
+            >
+              查看项目
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      <select
+        className="input"
+        value={following ? 'inherit' : (effective ?? '')}
+        onChange={(e) => {
+          const value = e.target.value;
+          actions.setActivitiesProject([a.id], value === 'inherit' ? 'inherit' : value || null);
+        }}
+      >
+        {inherited && <option value="inherit">跟随计划：{db.projects[inherited].name}</option>}
+        <option value="">不属于项目</option>
+        {projects
+          .filter((p) => !(following && p.id === inherited))
+          .map((p) => (
+            <option key={p.id} value={p.id}>
+              {projectOptionLabel(p)}
+            </option>
+          ))}
+      </select>
+    </Field>
+  );
+}
+
 // ---------- 拆分 / 合并 ----------
 
 function SplitPanel({ a, onDone }: { a: Activity; onDone: () => void }) {
@@ -303,6 +365,8 @@ export function ActivitySheet({ id, onClose }: { id: ID; onClose: () => void }) 
         </Field>
 
         <PlanLink db={db} a={a} />
+
+        <ProjectLink db={db} a={a} />
 
         <Group label="原始消息">
           {messages.length ? (

@@ -5,12 +5,13 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { activitiesOfMessage, messagesSorted } from '../domain/db';
+import { projectIdOfActivity } from '../domain/projects';
 import { findAnchor } from '../domain/record';
 import { HOUR, MINUTE, floorToMinute, formatClock, formatDay, formatDuration, formatMoment, relativeDayName, startOfDay } from '../domain/time';
 import type { Activity, Database, RawMessage, TimeSource } from '../domain/types';
 import { actions } from '../store/actions';
 import { useDb } from '../store/store';
-import { Icons } from './components';
+import { Icons, projectMark } from './components';
 import { useNow, useUi } from './ui-state';
 
 const PAGE = 60;
@@ -25,8 +26,11 @@ function Time({ t, source, day }: { t: number | null; source: TimeSource; day: n
   );
 }
 
-function Meta({ activities, day }: { activities: Activity[]; day: number }) {
+function Meta({ db, activities, day }: { db: Database; activities: Activity[]; day: number }) {
   if (activities.length === 0) return <>已从时间线移除</>;
+  // 事后归到项目里的记录，在这里带一个不起眼的标注；几段分属不同项目时不写。
+  const projectIds = new Set(activities.map((a) => projectIdOfActivity(db, a.id)));
+  const projectId = projectIds.size === 1 ? [...projectIds][0] : null;
   const first = activities[0];
   const last = activities[activities.length - 1];
   const total = activities.reduce((sum, a) => (a.start === null ? sum : sum + (a.end - a.start)), 0);
@@ -37,6 +41,7 @@ function Meta({ activities, day }: { activities: Activity[]; day: number }) {
       {known && ` · ${formatDuration(total)}`}
       {activities.length > 1 && ` · 已拆为 ${activities.length} 段`}
       {activities.length === 1 && first.messageIds.length > 1 && ' · 已合并'}
+      {projectId && ` · ${projectMark(db.projects[projectId].name)}`}
     </>
   );
 }
@@ -60,7 +65,7 @@ function MessageRow({ db, message }: { db: Database; message: RawMessage }) {
         )}
       </div>
       <div className="msg-meta">
-        <Meta activities={activities} day={startOfDay(message.sentAt)} />
+        <Meta db={db} activities={activities} day={startOfDay(message.sentAt)} />
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import * as A from '../domain/activities';
 import * as C from '../domain/compare';
 import { newId } from '../domain/db';
 import * as P from '../domain/plans';
+import * as PJ from '../domain/projects';
 import * as R from '../domain/record';
 import * as S from '../domain/saved';
 import { mergeStates, type SyncState } from '../domain/sync';
@@ -90,6 +91,36 @@ export const actions = {
   },
   unlink(activityId: ID) {
     store.update((db) => C.unlinkActivity(db, activityId));
+  },
+
+  // 项目
+  createProject(input: PJ.ProjectInput): ID {
+    const id = newId();
+    store.update((db) => PJ.createProject(db, input, now(), id));
+    return id;
+  },
+  updateProject(id: ID, patch: PJ.ProjectPatch) {
+    store.update((db) => PJ.updateProject(db, id, patch, now()));
+  },
+  setProjectDone(id: ID, done: boolean) {
+    store.update((db) => PJ.setProjectDone(db, id, done, now()));
+  },
+  setProjectArchived(id: ID, archived: boolean) {
+    store.update((db) => PJ.setProjectArchived(db, id, archived, now()));
+  },
+  deleteProject(id: ID) {
+    store.update((db) => PJ.deleteProject(db, id, now()));
+  },
+  /** 日期级分配：某一天给某个项目多少分钟；0 即取消。 */
+  setAllocation(projectId: ID, day: number, minutes: number) {
+    store.update((db) => PJ.setAllocation(db, projectId, day, minutes, now()));
+  },
+  moveAllocation(projectId: ID, fromDay: number, toDay: number) {
+    store.update((db) => PJ.moveAllocation(db, projectId, fromDay, toDay, now()));
+  },
+  /** 把活动归入项目、移出项目（null），或恢复为跟随对应的计划（'inherit'）。 */
+  setActivitiesProject(activityIds: ID[], target: ID | null | 'inherit') {
+    store.update((db) => PJ.setActivitiesProject(db, activityIds, target, now()));
   },
 
   // 分析视图
