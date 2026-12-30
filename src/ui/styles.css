@@ -475,6 +475,23 @@ p {
   border-color: var(--accent);
 }
 
+/* iOS 的日期、时间输入框自带最小宽度，会把自己撑出容器；内容还默认居中。只对 iOS 修正。 */
+@supports (-webkit-touch-callout: none) {
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+    margin: 0;
+  }
+}
+
 .input::placeholder,
 .textarea::placeholder {
   color: var(--ink-3);
