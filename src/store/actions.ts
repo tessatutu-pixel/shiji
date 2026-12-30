@@ -6,6 +6,7 @@ import { newId } from '../domain/db';
 import * as P from '../domain/plans';
 import * as R from '../domain/record';
 import * as S from '../domain/saved';
+import { mergeStates, type SyncState } from '../domain/sync';
 import * as T from '../domain/tags';
 import type { ActivityFilter, Database, ID, RangeSpec, TagStatus } from '../domain/types';
 import { store } from './store';
@@ -100,5 +101,11 @@ export const actions = {
   // 数据
   restore(db: Database): Promise<void> {
     return store.replaceAll(db);
+  },
+  /** 把一份备份合并进当前数据（不覆盖）。返回本机数据是否因此发生变化。 */
+  mergeIn(incoming: SyncState): boolean {
+    const merged = mergeStates(store.snapshot(), incoming);
+    if (merged.changedLocal) store.applyMerged(merged.state, { asLocalChange: true });
+    return merged.changedLocal;
   },
 };

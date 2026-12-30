@@ -1,11 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { store } from './store/store';
+import { syncEngine } from './store/sync';
 import { App } from './ui/App';
 import { setupDevice } from './ui/device';
 import './ui/styles.css';
 
-void store.init();
+// 数据加载完成后再启动同步（没有开启同步时什么都不做）。
+void store.init().then(() => syncEngine.start());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

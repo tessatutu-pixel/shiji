@@ -7,6 +7,7 @@
 import { CATEGORIES, activitiesSorted, emptyDatabase, messagesSorted } from './db';
 import { planIdOfActivity } from './compare';
 import { planVersions } from './plans';
+import { parseMeta, type SyncMeta, type SyncState } from './sync';
 import { tagsOfActivity } from './tags';
 import { MINUTE, dayKey, formatClock } from './time';
 import { COLLECTIONS, type CollectionName, type Database, type TimeSource } from './types';
@@ -18,11 +19,18 @@ export interface BackupFile {
   schemaVersion: 1;
   exportedAt: string;
   data: Database;
+  /** 同步信息（删除标记等，见 sync.ts）。旧版本导出的文件没有这一项。 */
+  sync?: SyncMeta;
 }
 
-export function exportBackup(db: Database, now: number): string {
+/**
+ * 导出完整备份。带上 meta 时，文件里同时保存同步信息，可用于「合并导入」和多设备同步；
+ * 同步用的文件与备份文件是同一种格式。compact 去掉缩进，用于需要通过网络传输的场合。
+ */
+export function exportBackup(db: Database, now: number, meta?: SyncMeta, options: { compact?: boolean } = {}): string {
   const file: BackupFile = { app: BACKUP_APP, schemaVersion: 1, exportedAt: new Date(now).toISOString(), data: db };
-  return JSON.stringify(file, null, 2);
+  if (meta) file.sync = meta;
+  return options.compact ? JSON.stringify(file) : JSON.stringify(file, null, 2);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -66,6 +74,11 @@ const REQUIRED: Partial<Record<CollectionName, Record<string, (v: unknown) => bo
  * 指向不存在记录的关系会被丢弃，其余内容原样保留。
  */
 export function parseBackup(text: string): Database {
+  return parseBackupFile(text).db;
+}
+
+/** 同 parseBackup，并一并读出文件里的同步信息（没有时为空）。 */
+export function parseBackupFile(text: string): SyncState {
   let file: unknown;
   try {
     file = JSON.parse(text);
@@ -98,7 +111,7 @@ export function parseBackup(text: string): Database {
   db.activityTagRelations = keep(db.activityTagRelations, (r) => r.activityId in db.activities && r.tagId in db.tags);
   db.planActivityRelations = keep(db.planActivityRelations, (r) => r.activityId in db.activities && r.planId in db.plans);
   db.planVersions = keep(db.planVersions, (v) => v.planId in db.plans);
-  return db;
+  return { db, meta: parseMeta(file.sync) };
 }
 
 // ---------- CSV ----------

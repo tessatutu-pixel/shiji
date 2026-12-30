@@ -119,7 +119,7 @@ describe('本地持久化（IndexedDB）', () => {
     first.close();
 
     const second = await openStorage('test', factory);
-    expect(await second.load()).toEqual(db);
+    expect((await second.load()).db).toEqual(db);
     second.close();
   });
 
@@ -133,7 +133,7 @@ describe('本地持久化（IndexedDB）', () => {
     v2 = setTagStatus(v2, ['a3'], 't1', 'unjudged', NOW);
     await storage.persist(v1, v2);
 
-    const loaded = await storage.load();
+    const { db: loaded } = await storage.load();
     expect(loaded).toEqual(v2);
     expect(loaded.activities.a2.name).toBe('写报告初稿');
     expect(Object.keys(loaded.activityTagRelations)).toHaveLength(1);
@@ -142,8 +142,9 @@ describe('本地持久化（IndexedDB）', () => {
 
   it('空库打开时带有两个基础分类', async () => {
     const storage = await openStorage('fresh', new IDBFactory());
-    const db = await storage.load();
+    const { db, meta } = await storage.load();
     expect(db).toEqual(emptyDatabase());
+    expect(meta).toEqual({});
     storage.close();
   });
 
@@ -153,7 +154,7 @@ describe('本地持久化（IndexedDB）', () => {
     await storage.persist(emptyDatabase(), full());
     const other = log([[at(7, 9), '另一份数据']]);
     await storage.replace(other);
-    expect(await storage.load()).toEqual(other);
+    expect((await storage.load()).db).toEqual(other);
     storage.close();
   });
 });

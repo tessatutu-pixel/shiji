@@ -1,4 +1,5 @@
 import { useAppState, useDb } from '../store/store';
+import { useSyncStatus } from '../store/sync';
 import { ActivitySheet, NewActivitySheet } from './ActivitySheet';
 import { ActivityRow, Icons, Sheet } from './components';
 import { useDevice } from './device';
@@ -58,6 +59,9 @@ function Shell() {
   const state = useAppState();
   const ui = useUi();
   const device = useDevice();
+  const sync = useSyncStatus();
+  // 网络不通之类会自动重试的问题不打扰；只有需要用户处理的才提示。
+  const syncNeedsAttention = sync.error !== null && ['auth', 'not-found', 'public', 'format'].includes(sync.error.kind);
 
   if (state.status === 'loading') return <div className="app" />;
   if (state.status === 'error') {
@@ -78,6 +82,11 @@ function Shell() {
         {state.saveError && (
           <div className="banner" role="alert">
             最近的修改没能保存到本机：{state.saveError}
+          </div>
+        )}
+        {syncNeedsAttention && (
+          <div className="banner" role="alert">
+            同步已暂停：{sync.error?.message}。请到「洞察 → 数据与备份」查看。
           </div>
         )}
         {device.updateReady && (

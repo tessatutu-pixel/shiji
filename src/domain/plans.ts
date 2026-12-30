@@ -72,7 +72,8 @@ const versionsByPlan = memo((table: Record<ID, PlanVersion>) => {
     if (list) list.push(v);
     else map.set(v.planId, [v]);
   }
-  for (const list of map.values()) list.sort((a, b) => a.seq - b.seq);
+  // 两台设备各自修改同一条计划后，合并进来的版本序号可能重复；这时按保存时间排。
+  for (const list of map.values()) list.sort((a, b) => a.seq - b.seq || a.savedAt - b.savedAt || (a.id < b.id ? -1 : 1));
   return map;
 });
 

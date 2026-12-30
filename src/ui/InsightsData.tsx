@@ -1,13 +1,16 @@
-/** 数据与备份：完整 JSON 备份与恢复、CSV 导出。数据只在本机。 */
+/** 数据与备份：多设备同步、完整 JSON 备份与导入（合并或替换）、CSV 导出。 */
 
 import { useEffect, useRef, useState } from 'react';
-import { activitiesCSV, exportBackup, messagesCSV, parseBackup, plansCSV } from '../domain/backup';
+import { activitiesCSV, exportBackup, messagesCSV, parseBackupFile, plansCSV } from '../domain/backup';
+import type { SyncState } from '../domain/sync';
 import { DAY, dayKey, formatDay, startOfDay } from '../domain/time';
 import type { Database } from '../domain/types';
 import { actions } from '../store/actions';
-import { useDb } from '../store/store';
+import { store, useDb } from '../store/store';
+import { useSyncStatus } from '../store/sync';
 import { isIOS, isStandalone, lastBackupAt, markBackup, promptInstall, saveFile, useDevice } from './device';
 import { SubPage } from './InsightsShared';
+import { SyncCard } from './SyncCard';
 import { useUi } from './ui-state';
 
 const count = (table: object) => Object.keys(table).length;
@@ -32,7 +35,8 @@ export function DataView({ onBack }: { onBack: () => void }) {
   const db = useDb();
   const ui = useUi();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<{ name: string; db: Database } | null>(null);
+  const [pending, setPending] = useState<{ name: string; state: SyncState } | null>(null);
+  const sync = useSyncStatus();
   const [error, setError] = useState('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [backupAt, setBackupAt] = useState<number | null>(lastBackupAt);
@@ -51,7 +55,7 @@ export function DataView({ onBack }: { onBack: () => void }) {
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      setPending({ name: file.name, db: parseBackup(await file.text()) });
+      setPending({ name: file.name, state: parseBackupFile(await file.text()) });
       setError('');
     } catch (e) {
       setPending(null);
@@ -61,7 +65,7 @@ export function DataView({ onBack }: { onBack: () => void }) {
 
   const exportBackupFile = async () => {
     const now = Date.now();
-    const result = await saveFile(`时迹备份-${stamp}.json`, exportBackup(db, now), 'application/json');
+    const result = await saveFile(`时迹备份-${stamp}.json`, exportBackup(db, now, store.snapshot().meta), 'application/json');
     if (result === 'cancelled') return;
     markBackup(now);
     setBackupAt(now);
@@ -71,9 +75,16 @@ export function DataView({ onBack }: { onBack: () => void }) {
 
   const restore = async () => {
     if (!pending) return;
-    await actions.restore(pending.db);
+    await actions.restore(pending.state.db);
     setPending(null);
-    ui.toast('已从备份恢复');
+    ui.toast('已用备份替换当前数据');
+  };
+
+  const mergeIn = () => {
+    if (!pending) return;
+    const changed = actions.mergeIn(pending.state);
+    setPending(null);
+    ui.toast(changed ? '已合并到当前数据' : '这份备份里没有新的内容');
   };
 
   return (
@@ -82,14 +93,19 @@ export function DataView({ onBack }: { onBack: () => void }) {
         <section className="card stack tight">
           <h2 className="section-title">数据在哪里</h2>
           <p className="small">
-            全部数据保存在这台设备、这个浏览器的本地存储（IndexedDB）里，不会上传到任何服务器。当前有 {describe(db)}。
+            全部数据保存在这台设备、这个浏览器的本地存储（IndexedDB）里
+            {sync.repo ? `，并与你的 GitHub 私有仓库 ${sync.repo} 保持同步` : '，不会上传到任何服务器'}。当前有 {describe(db)}。
           </p>
           <p className="small muted">
-            清除浏览器的网站数据、卸载浏览器或更换设备都会带走这些数据，建议定期导出备份。
+            {sync.repo
+              ? '清除浏览器的网站数据或卸载浏览器会带走这台设备上的数据，重新连接同步后可以从仓库取回。'
+              : '清除浏览器的网站数据、卸载浏览器或更换设备都会带走这些数据，建议定期导出备份。'}
             {persisted === true && ' 浏览器已允许持久保存，不会因存储空间紧张被自动清理。'}
             {persisted === false && ' 浏览器尚未授予持久保存，空间紧张时本地数据有被自动清理的可能。'}
           </p>
         </section>
+
+        <SyncCard />
 
         <section className="card stack tight">
           <h2 className="section-title">完整备份（JSON）</h2>
@@ -99,7 +115,7 @@ export function DataView({ onBack }: { onBack: () => void }) {
               导出备份
             </button>
             <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
-              从备份恢复…
+              导入备份…
             </button>
             <input
               ref={fileInput}
@@ -118,11 +134,19 @@ export function DataView({ onBack }: { onBack: () => void }) {
           {pending && (
             <div className="note stack tight">
               <span>
-                「{pending.name}」里有 {describe(pending.db)}。恢复会用它<strong>替换</strong>当前的全部数据（{describe(db)}），无法撤销。需要的话，请先导出一份当前数据的备份。
+                「{pending.name}」里有 {describe(pending.state.db)}；当前有 {describe(db)}。
               </span>
-              <div className="row">
-                <button type="button" className="btn sm primary" onClick={() => void restore()}>
-                  替换并恢复
+              <span>
+                <strong>合并</strong>：两边的记录合在一起，同一条记录以较新的修改为准，不会丢掉当前的内容。
+                <br />
+                <strong>替换</strong>：用这份备份覆盖当前的全部数据，无法撤销{sync.repo ? '，其他已同步的设备也会变成这份备份的样子' : ''}。需要的话，请先导出一份当前数据的备份。
+              </span>
+              <div className="row wrap">
+                <button type="button" className="btn sm primary" onClick={mergeIn}>
+                  合并
+                </button>
+                <button type="button" className="btn sm" onClick={() => void restore()}>
+                  替换
                 </button>
                 <button type="button" className="btn sm quiet" onClick={() => setPending(null)}>
                   取消

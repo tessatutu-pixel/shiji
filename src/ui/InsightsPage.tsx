@@ -280,7 +280,7 @@ function Home() {
               ))}
               <NavRow title="自定义分析" sub="按名称、分类、标签和时间范围组合查询" onClick={() => ui.setInsightsView({ kind: 'analysis' })} />
               <NavRow title="耗时经验" sub="相似活动的历史耗时，预计与实际的偏差" onClick={() => ui.setInsightsView({ kind: 'calibration' })} />
-              <NavRow title="数据与备份" sub="导出、恢复，数据保存在哪里" onClick={() => ui.setInsightsView({ kind: 'data' })} />
+              <NavRow title="数据与备份" sub="多设备同步、备份与导入" onClick={() => ui.setInsightsView({ kind: 'data' })} />
             </div>
           </section>
         </div>
