@@ -140,7 +140,13 @@ p {
 
 /* ---------- 外壳 ---------- */
 
+/* 外壳固定在「可视区域」上：软键盘弹出时 iOS 会把页面整体上推，
+   --vv-top / --app-height 由 main.tsx 跟随 visualViewport 更新，让外壳始终正好填满键盘上方。 */
 .app {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
   height: var(--app-height, 100dvh);
   max-width: 760px;
   margin: 0 auto;
@@ -670,7 +676,10 @@ button.list-row:hover {
 
 .sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100dvh);
   z-index: 50;
   display: flex;
   align-items: flex-end;
@@ -736,7 +745,7 @@ button.list-row:hover {
   position: fixed;
   left: 50%;
   /* 停在输入栏上方，并且不接收点按：提示出现时仍可以马上继续输入 */
-  bottom: calc(132px + env(safe-area-inset-bottom));
+  bottom: calc(100% - var(--vv-top, 0px) - var(--app-height, 100%) + 132px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 60;
   pointer-events: none;
