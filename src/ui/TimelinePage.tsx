@@ -3,8 +3,9 @@
  */
 
 import { useState } from 'react';
-import { compareDay, planIdOfActivity, suggestLinks, type CompareRow, type DayComparison, type PlanState } from '../domain/compare';
+import { compareDay, planIdOfActivity, suggestLinks, type CompareBasis, type CompareRow, type DayComparison, type PlanState } from '../domain/compare';
 import { activitiesInRange } from '../domain/db';
+import { originalPlansOn } from '../domain/plans';
 import { isEmptyFilter, matchesFilter } from '../domain/stats';
 import {
   DAY,
@@ -88,8 +89,8 @@ function CompareSummary(props: {
   db: Database;
   day: number;
   comparison: DayComparison;
-  basis: 'original' | 'current';
-  onBasis: (b: 'original' | 'current') => void;
+  basis: CompareBasis;
+  onBasis: (b: CompareBasis) => void;
 }) {
   const { db, day, comparison, basis } = props;
   const ui = useUi();
@@ -108,16 +109,24 @@ function CompareSummary(props: {
             看当前计划
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn sm quiet"
-            onClick={() => {
-              ui.setPlanDay(day);
-              ui.setTab('plan');
-            }}
-          >
-            去安排
-          </button>
+          <span className="row">
+            {/* 计划全被挪走或删除的日子，原始计划里还留着它们；这里是回去看的唯一入口 */}
+            {originalPlansOn(db, day).length > 0 && (
+              <button type="button" className="btn sm quiet" onClick={() => props.onBasis('original')}>
+                看原始计划
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn sm quiet"
+              onClick={() => {
+                ui.setPlanDay(day);
+                ui.setTab('plan');
+              }}
+            >
+              去安排
+            </button>
+          </span>
         )}
       </div>
     );
@@ -135,13 +144,13 @@ function CompareSummary(props: {
             value={basis}
             onChange={props.onBasis}
             options={[
-              { value: 'original', label: '对照原始计划' },
               { value: 'current', label: '对照当前计划' },
+              { value: 'original', label: '对照原始计划' },
             ]}
           />
           <div>
             {rows.map((row) => (
-              <CompareItem key={row.plan.id} row={row} day={day} onOpen={() => ui.openSheet({ kind: 'plan', id: row.plan.id, focus: 'review', day })} />
+              <CompareItem key={row.plan.id} row={row} day={day} onOpen={() => ui.openSheet({ kind: 'plan', id: row.plan.id, focus: 'review', day, basis })} />
             ))}
           </div>
           {transitions.length > 0 && (
@@ -203,7 +212,8 @@ function CompareSummary(props: {
 
 function DayView({ db, day, now, compare, filter }: { db: Database; day: number; now: number; compare: boolean; filter: ActivityFilter }) {
   const ui = useUi();
-  const [basis, setBasis] = useState<'original' | 'current'>('original');
+  const basis = ui.timelineBasis;
+  const setBasis = (b: CompareBasis) => ui.setTimeline({ basis: b });
   const activities = activitiesInRange(db, day, addDays(day, 1));
   const filtering = !isEmptyFilter(filter);
 
@@ -260,7 +270,7 @@ function DayView({ db, day, now, compare, filter }: { db: Database; day: number;
     meta: `${rangeText(row.planned.start, row.planned.end, day)} · ${STATE_LABEL[row.state]}`,
     tone: row.planned.categoryId ?? 'none',
     kind: row.changedSince ? 'ghost' : 'plan',
-    onClick: () => ui.openSheet({ kind: 'plan', id: row.plan.id, focus: 'review', day }),
+    onClick: () => ui.openSheet({ kind: 'plan', id: row.plan.id, focus: 'review', day, basis }),
   }));
 
   return (

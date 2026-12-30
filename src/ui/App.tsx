@@ -47,7 +47,7 @@ function SheetHost() {
     case 'new-activity':
       return <NewActivitySheet start={sheet.start} end={sheet.end} onClose={close} />;
     case 'plan':
-      return <PlanSheet key={sheet.id} id={sheet.id} focus={sheet.focus} day={sheet.day} onClose={close} />;
+      return <PlanSheet key={sheet.id} id={sheet.id} focus={sheet.focus} day={sheet.day} basis={sheet.basis} onClose={close} />;
     case 'new-plan':
       return <NewPlanSheet start={sheet.start} end={sheet.end} onClose={close} />;
     case 'activity-list':

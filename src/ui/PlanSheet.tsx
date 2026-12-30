@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { executionOf, planIdOfActivity } from '../domain/compare';
+import { executionOf, planIdOfActivity, type CompareBasis } from '../domain/compare';
 import { activitiesInRange } from '../domain/db';
 import { estimateDeviation, historyFor } from '../domain/estimate';
 import { baselineVersion, planVersions, type PlanInput } from '../domain/plans';
@@ -443,7 +443,7 @@ function ExecutionPanel({ db, plan, planned, origin, now }: { db: Database; plan
 
 // ---------- 编辑已有计划 ----------
 
-export function PlanSheet({ id, focus, day, onClose }: { id: ID; focus: 'edit' | 'review'; day?: number; onClose: () => void }) {
+export function PlanSheet({ id, focus, day, basis, onClose }: { id: ID; focus: 'edit' | 'review'; day?: number; basis?: CompareBasis; onClose: () => void }) {
   const db = useDb();
   const now = useNow();
   const plan = db.plans[id];
@@ -458,8 +458,9 @@ export function PlanSheet({ id, focus, day, onClose }: { id: ID; focus: 'edit' |
   const versions = planVersions(db, id);
   const deleted = plan.deletedAt !== null;
   const base = baselineVersion(versions, day ?? startOfDay(plan.start)) ?? (versions[0] ? baselineVersion(versions, startOfDay(versions[0].start)) : null);
+  // 从对照页点进来时，执行情况沿用对照页正在用的基准，两边的数字才对得上。
   const reviewBasis: { planned: PlanFields; origin: 'original' | 'added' | 'current' } =
-    focus === 'review' && base ? { planned: base.version, origin: base.origin } : { planned: plan, origin: 'current' };
+    focus === 'review' && basis !== 'current' && base ? { planned: base.version, origin: base.origin } : { planned: plan, origin: 'current' };
   const dirty = !sameDraft(draft, toDraft(plan));
   const started = now >= plan.start || versions.length > 1;
 

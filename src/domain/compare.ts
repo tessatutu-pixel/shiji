@@ -147,11 +147,14 @@ function buildRow(db: Database, plan: Plan, planned: PlanFields, origin: Compare
   };
 }
 
+/** 对照基准。original：当天开始前定下的原始计划；current：调整后的当前计划。 */
+export type CompareBasis = 'original' | 'current';
+
 /**
  * 某一天的计划与实际对照。
  * @param basis original：与原始计划对照（默认）；current：与调整后的当前计划对照。
  */
-export function compareDay(db: Database, dayStart: number, now: number, basis: 'original' | 'current' = 'original'): DayComparison {
+export function compareDay(db: Database, dayStart: number, now: number, basis: CompareBasis = 'original'): DayComparison {
   const rows: CompareRow[] =
     basis === 'original'
       ? originalPlansOn(db, dayStart).map((e) => buildRow(db, e.plan, e.version, e.origin, hasChangedSince(e.plan, e.version), now))

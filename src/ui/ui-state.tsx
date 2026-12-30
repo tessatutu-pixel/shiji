@@ -1,6 +1,7 @@
 /** 界面状态：当前页面、弹层栈、各页面需要跨切换保留的视图状态。不涉及任何业务数据。 */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { CompareBasis } from '../domain/compare';
 import { EMPTY_FILTER } from '../domain/stats';
 import { addDays, startOfDay } from '../domain/time';
 import type { ActivityFilter, ID, RangeSpec } from '../domain/types';
@@ -11,7 +12,7 @@ const TABS: Tab[] = ['record', 'timeline', 'plan', 'insights'];
 export type SheetState =
   | { kind: 'activity'; id: ID }
   | { kind: 'new-activity'; start: number; end: number }
-  | { kind: 'plan'; id: ID; focus: 'edit' | 'review'; day?: number }
+  | { kind: 'plan'; id: ID; focus: 'edit' | 'review'; day?: number; basis?: CompareBasis }
   | { kind: 'new-plan'; start: number; end: number }
   | { kind: 'activity-list'; title: string; ids: ID[] };
 
@@ -37,8 +38,10 @@ interface UiValue {
   timelineDay: number;
   timelineView: TimelineView;
   timelineCompare: boolean;
+  /** 对照时以哪一版计划为准；换日期、切页面都保留。 */
+  timelineBasis: CompareBasis;
   timelineFilter: ActivityFilter;
-  setTimeline(patch: Partial<{ day: number; view: TimelineView; compare: boolean; filter: ActivityFilter }>): void;
+  setTimeline(patch: Partial<{ day: number; view: TimelineView; compare: boolean; basis: CompareBasis; filter: ActivityFilter }>): void;
   /** 跳到时间线的某一天。 */
   goToDay(day: number): void;
 
@@ -75,6 +78,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
     day: startOfDay(Date.now()),
     view: 'day' as TimelineView,
     compare: false,
+    // 默认与当前计划对照：计划常常是当天才排、排完又顺手改的，那些修改不该算作偏离。
+    basis: 'current' as CompareBasis,
     filter: EMPTY_FILTER,
   }));
   const [planDay, setPlanDay] = useState(() => {
@@ -149,6 +154,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       timelineDay: timeline.day,
       timelineView: timeline.view,
       timelineCompare: timeline.compare,
+      timelineBasis: timeline.basis,
       timelineFilter: timeline.filter,
       setTimeline,
       goToDay,
